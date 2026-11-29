@@ -10,6 +10,12 @@ export type PatchNoteEntry = {
 export const MOBILE_PATCH_NOTES: PatchNoteEntry[] = [
   {
     date: '2026-11-29',
+    title: '태장 메뉴를 두 열 카드로 보기',
+    summary: '일일 업무일지, 출퇴근 앱, 내 전략보고를 색상과 아이콘으로 구분합니다.',
+    items: [],
+  },
+  {
+    date: '2026-11-29',
     title: '태장 경영보고 본인 전용 메뉴',
     summary: '권한이 확인된 본인 계정의 태장 탭에서 경영보고 목록을 별도 화면으로 엽니다.',
     items: ['날짜와 제목을 보고 한 건을 선택해 본문을 읽을 수 있습니다.'],

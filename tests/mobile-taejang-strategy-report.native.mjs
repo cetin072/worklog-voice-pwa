@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire, register } from 'node:module';
 import test from 'node:test';
+import { loadTaejangMenu } from './helpers/taejang-menu-native.mjs';
 
 register('./helpers/mobile-ts-loader.mjs', import.meta.url);
 const api = await import('../mobile/src/features/strategy-reports/strategy-report-api.ts');
@@ -43,13 +44,16 @@ async function mount(t, transport) {
     authChange = listener;
     return { data: { subscription: { unsubscribe() {} } } };
   };
+  const native = {
+    Pressable: 'Pressable', Text: 'Text', View: 'View', StyleSheet: { create: value => value },
+    Modal: 'Modal', ScrollView: 'ScrollView',
+    useWindowDimensions: () => ({ width: 390, fontScale: 1 }),
+    AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
+  };
   const imports = {
     react: React,
-    'react-native': {
-      Pressable: 'Pressable', Text: 'Text', View: 'View', StyleSheet: { create: value => value },
-      Modal: 'Modal', ScrollView: 'ScrollView',
-      AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
-    },
+    'react-native': native,
+    '../../ui/taejang-menu': loadTaejangMenu(ts, React, native, mobileTheme),
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 16 }) },
     '../../ui/theme': { mobileTheme },
     '../../ui/workspace-styles': { workspaceStyles },
@@ -113,8 +117,8 @@ test('shows the private module only after the server confirms personal access', 
   const ui = await mount(t, () => response.promise);
   assert.equal(ui.content(), '');
   await act(async () => response.resolve(allowed()));
-  assert.match(ui.content(), /경영보고\n›/);
-  await ui.press('경영보고');
+  assert.match(ui.content(), /내 전략보고/);
+  await ui.press('내 전략보고');
   assert.match(ui.content(), /저녁 보고/);
   await ui.press(report.title);
   assert.ok(ui.content().includes(report.content));
@@ -130,7 +134,7 @@ test('opens a full-screen report list and renders only the selected report body'
   const ui = await mount(t, async () => allowed([report, earlier]));
   assert.equal(ui.screen(), undefined);
   assert.ok(!ui.content().includes(report.title));
-  await ui.press('경영보고');
+  await ui.press('내 전략보고');
   assert.equal(ui.screen().props.presentationStyle, 'fullScreen');
   assert.ok(ui.content().includes(report.title));
   assert.ok(ui.content().includes(earlier.title));
@@ -145,8 +149,8 @@ test('opens a full-screen report list and renders only the selected report body'
   assert.ok(!ui.content().includes(report.content));
   await ui.press('닫기');
   assert.equal(ui.screen(), undefined);
-  assert.equal(ui.content(), '경영보고\n›');
-  await ui.press('경영보고');
+  assert.equal(ui.content(), '내 전략보고');
+  await ui.press('내 전략보고');
   await ui.back();
   assert.equal(ui.screen(), undefined);
 });
@@ -155,11 +159,11 @@ test('the verified owner keeps the private menu while refreshing, including an i
   const refresh = Promise.withResolvers();
   let reads = 0;
   const ui = await mount(t, () => ++reads === 1 ? Promise.resolve(allowed([])) : refresh.promise);
-  assert.match(ui.content(), /경영보고\n›/);
-  await ui.press('경영보고');
-  assert.match(ui.content(), /저장된 경영보고가 없습니다/);
+  assert.match(ui.content(), /내 전략보고/);
+  await ui.press('내 전략보고');
+  assert.match(ui.content(), /저장된 전략보고가 없습니다/);
   await ui.press('새로고침');
-  assert.match(ui.content(), /경영보고를 불러오는 중입니다/);
+  assert.match(ui.content(), /전략보고를 불러오는 중입니다/);
   await act(async () => refresh.resolve(Response.json({}, { status: 403 })));
   assert.equal(ui.content(), '');
 });

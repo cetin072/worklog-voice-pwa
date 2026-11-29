@@ -12,13 +12,14 @@ import type { PublicPlatformConfig } from '@/src/platform/config';
 import type { PlatformSupabaseClient } from '@/src/platform/supabase';
 import { mobileTheme } from '@/src/ui/theme';
 import { workspaceStyles } from '@/src/ui/workspace-styles';
+import { TaejangMenuTile, taejangMenuTitles } from '@/src/ui/taejang-menu';
 import { seoulDate } from '../home/home-calendar-model';
 import {
   dailyReportApi, reportAccessLost, reportErrorMessage,
   type DailyReport, type DailyReportApi, type ReportDraft, type ReportGrant, type ReportSchedule,
 } from './daily-work-report-api';
 
-const title = '태장 일일 업무일지';
+const title = taejangMenuTitles.journal;
 const staffPackage = 'com.cetin072.taejang.staff';
 const staffStoreUrl = 'https://play.google.com/store/apps/details?id=' + staffPackage;
 const fields = [
@@ -101,11 +102,7 @@ export function TaejangDailyReport({ access }: { access: ReturnType<typeof useTa
   const { grant, checking, checkFailed, retry, revoke } = access;
   if (!grant) return null;
   return <>
-    <Pressable accessibilityRole="button" disabled={checking} style={[workspaceStyles.card, workspaceStyles.heading]}
-      onPress={() => { setOpened(true); retry(); }}>
-      <Text style={workspaceStyles.title}>{title}</Text>
-      <Text style={workspaceStyles.link} accessibilityElementsHidden importantForAccessibility="no">›</Text>
-    </Pressable>
+    <TaejangMenuTile kind="journal" disabled={checking} onPress={() => { setOpened(true); retry(); }} />
     {Platform.OS === 'android' ? <TaejangAttendanceShortcut grant={grant} disabled={checking || checkFailed} /> : null}
     {opened ? <ReportSheet key={String(grant.info.can_read_all)} grant={grant} checking={checking} checkFailed={checkFailed}
       retry={retry} onAccessLost={revoke} onClose={() => setOpened(false)} /> : null}
@@ -144,13 +141,7 @@ function TaejangAttendanceShortcut({ grant, disabled }: { grant: Grant; disabled
       setBusy(false);
     }
   }
-  return <Pressable accessibilityRole="button" accessibilityLabel="태장 출퇴근 앱 열기"
-    accessibilityState={{ disabled: disabled || busy, busy }}
-    disabled={disabled || busy} style={[workspaceStyles.card, workspaceStyles.heading]}
-    onPress={() => void openAttendance()}>
-    <Text style={workspaceStyles.title}>출퇴근</Text>
-    <Text style={workspaceStyles.link} accessibilityElementsHidden importantForAccessibility="no">{busy ? '여는 중…' : '›'}</Text>
-  </Pressable>;
+  return <TaejangMenuTile kind="attendance" disabled={disabled} busy={busy} onPress={() => void openAttendance()} />;
 }
 
 function ReportSheet({ grant, checking, checkFailed, retry, onAccessLost, onClose }: {
