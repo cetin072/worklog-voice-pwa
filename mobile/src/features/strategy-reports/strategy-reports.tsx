@@ -1,9 +1,35 @@
 import { useEffect, useRef, useState } from 'react';
-import { AppState, Pressable, Text, View } from 'react-native';
+import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { VerifiedRpcAccess } from '../../platform/verified-public-rpc';
 import { workspaceStyles } from '../../ui/workspace-styles';
 import { seoulDate } from '../home/home-calendar-model';
 import { loadStrategyReportMonth, StrategyReportDenied, type StrategyReport } from './strategy-report-api';
+
+const reportStyles = StyleSheet.create({
+  body: { color: '#172b34', fontSize: 15, lineHeight: 24 },
+  section: { color: '#172b34', backgroundColor: '#edf2f8', fontSize: 17, fontWeight: '700' },
+  number: { color: '#ffffff', backgroundColor: '#1f3a5f' },
+  subject: { color: '#172b34', fontWeight: '700' },
+  field: { color: '#526575', fontWeight: '700' },
+});
+
+function StrategyReportBody({ content }: { content: string }) {
+  if (!content.startsWith('1. 핵심 요약')) return <Text selectable>{content}</Text>;
+  const lines = content.split('\n');
+  return <Text selectable style={reportStyles.body}>
+    {lines.map((line, index) => {
+      const ending = index < lines.length - 1 ? '\n' : '';
+      const section = /^([1-5]\.)( (핵심 요약|매출 기회·결정|처리 결과|다음 행동|확인 상태))$/.exec(line);
+      if (section) return <Text key={index}>
+        <Text style={reportStyles.section}><Text style={reportStyles.number}>{section[1]}</Text>{section[2]}</Text>{ending}
+      </Text>;
+      if (line.startsWith('□ ')) return <Text key={index} style={reportStyles.subject}>{line}{ending}</Text>;
+      const field = /^(○ \((?:상태|다음|기한|담당|결과)\)) (.+)$/.exec(line);
+      if (field) return <Text key={index}><Text style={reportStyles.field}>{field[1]}</Text>{' '}{field[2]}{ending}</Text>;
+      return <Text key={index}>{line}{ending}</Text>;
+    })}
+  </Text>;
+}
 
 function previousMonth(month: string) {
   const [year, value] = month.split('-').map(Number);
@@ -95,7 +121,7 @@ export function TaejangStrategyReports({ client, config, ownerId }: Omit<Verifie
           <Text style={workspaceStyles.link}>{item.date} · {item.slot === 'morning' ? '오전' : '오후'}</Text>
           <Text style={workspaceStyles.title}>{item.title}</Text>
         </Pressable>
-        {selectedId === item.id ? <Text selectable>{item.content}</Text> : null}
+        {selectedId === item.id ? <StrategyReportBody content={item.content} /> : null}
       </View>)}
     </> : null}
   </View>;
