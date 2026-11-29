@@ -10,9 +10,9 @@ export type PatchNoteEntry = {
 export const MOBILE_PATCH_NOTES: PatchNoteEntry[] = [
   {
     date: '2026-11-29',
-    title: '태장 경영보고 메뉴 바로 열기',
-    summary: '태장 탭을 열면 경영보고 메뉴가 바로 나타납니다.',
-    items: ['조회가 진행 중이면 경영보고 화면에 불러오는 중이라고 표시합니다.'],
+    title: '태장 경영보고 본인 전용 메뉴',
+    summary: '권한이 확인된 본인 계정의 태장 탭에서 경영보고 목록을 별도 화면으로 엽니다.',
+    items: ['날짜와 제목을 보고 한 건을 선택해 본문을 읽을 수 있습니다.'],
   },
   {
     date: '2026-11-28',
