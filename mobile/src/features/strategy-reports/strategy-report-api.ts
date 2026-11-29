@@ -52,6 +52,7 @@ export async function loadStrategyReportMonth(
     if (!response.ok || response.redirected) throw Error('STRATEGY_UNAVAILABLE');
     const data = await response.json();
     if (!current()) throw new StrategyReportDenied();
+    if (data?.personalAccess !== true) throw new StrategyReportDenied();
     if (data?.month !== month || !Array.isArray(data.reports) || data.reports.length > 70
       || !data.reports.every((row: unknown) => isReport(row, month))) throw Error('STRATEGY_INVALID_RESPONSE');
     const reports: StrategyReport[] = data.reports.map(({ id, title, content, date, slot }: StrategyReport) =>

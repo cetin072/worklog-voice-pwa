@@ -27,6 +27,7 @@ const report = {
   date: '2026-11-29', slot: 'evening',
 };
 const month = '2026-11';
+const allowed = (reports = [report]) => Response.json({ personalAccess: true, month, reports });
 const componentSource = readFileSync(
   new URL('../mobile/src/features/strategy-reports/strategy-reports.tsx', import.meta.url), 'utf8',
 );
@@ -79,7 +80,7 @@ test('reads canonical report with the current session using only GET and preserv
     assert.equal(options.cache, 'no-store');
     assert.equal(options.headers.authorization, 'Bearer fixture-token');
     assert.equal(options.body, undefined);
-    return Response.json({ month, reports: [early, report], replies: [{ content: '미표시' }] });
+    return allowed([early, report]);
   });
   assert.deepEqual(result, { reports: [report, early], limited: false });
 });
@@ -92,34 +93,47 @@ test('fails closed on the wrong project, switched account, and the server’s pe
   let current = true;
   await assert.rejects(loadStrategyReportMonth(access({ current: () => current }), month, async () => {
     current = false;
-    return Response.json({ month, reports: [report] });
+    return allowed();
   }), StrategyReportDenied);
 });
 
 test('rejects an incorrect month rather than rendering a neighboring report', async () => {
-  await assert.rejects(loadStrategyReportMonth(access(), month, async () => Response.json({
-    month, reports: [{ ...report, date: '2026-10-29' }],
-  })), /STRATEGY_INVALID_RESPONSE/);
+  await assert.rejects(loadStrategyReportMonth(access(), month, async () => allowed([{ ...report, date: '2026-10-29' }])),
+    /STRATEGY_INVALID_RESPONSE/);
 });
 
-test('shows the menu immediately and opens it while the ERP response is pending', async t => {
+test('shows the private module only after the server confirms personal access', async t => {
   const response = Promise.withResolvers();
   const ui = await mount(t, () => response.promise);
+  assert.equal(ui.content(), '');
+  await act(async () => response.resolve(allowed()));
   assert.match(ui.content(), /경영보고\n보기/);
   await ui.press('경영보고');
-  assert.match(ui.content(), /경영보고를 불러오는 중입니다/);
-  assert.ok(!ui.content().includes(report.title));
-  await act(async () => response.resolve(Response.json({ month, reports: [report] })));
   assert.match(ui.content(), /저녁 보고/);
   await ui.press(report.title);
   assert.ok(ui.content().includes(report.content));
+  await ui.signOut();
+  assert.equal(ui.content(), '');
+});
+
+test('the verified owner keeps the private menu while refreshing, including an initially empty month', async t => {
+  const refresh = Promise.withResolvers();
+  let reads = 0;
+  const ui = await mount(t, () => ++reads === 1 ? Promise.resolve(allowed([])) : refresh.promise);
+  assert.match(ui.content(), /경영보고\n보기/);
+  await ui.press('경영보고');
+  assert.match(ui.content(), /저장된 경영보고가 없습니다/);
+  await ui.press('새로고침');
+  assert.match(ui.content(), /경영보고를 불러오는 중입니다/);
+  await act(async () => refresh.resolve(Response.json({}, { status: 403 })));
+  assert.equal(ui.content(), '');
 });
 
 test('hides the shortcut and report data after the ERP denies access or the account signs out', async t => {
   await t.test('ERP denial', async t => {
     const response = Promise.withResolvers();
     const ui = await mount(t, () => response.promise);
-    await ui.press('경영보고');
+    assert.equal(ui.content(), '');
     await act(async () => response.resolve(Response.json({ reports: [report] }, { status: 403 })));
     assert.equal(ui.content(), '');
   });
@@ -127,9 +141,19 @@ test('hides the shortcut and report data after the ERP denies access or the acco
   await t.test('sign-out before the response', async t => {
     const response = Promise.withResolvers();
     const ui = await mount(t, () => response.promise);
-    await ui.press('경영보고');
+    assert.equal(ui.content(), '');
     await ui.signOut();
-    await act(async () => response.resolve(Response.json({ month, reports: [report] })));
+    await act(async () => response.resolve(allowed()));
+    assert.equal(ui.content(), '');
+  });
+
+  await t.test('older server response without an account grant', async t => {
+    const ui = await mount(t, async () => Response.json({ month, reports: [report] }));
+    assert.equal(ui.content(), '');
+  });
+
+  await t.test('initial server failure', async t => {
+    const ui = await mount(t, async () => Response.json({}, { status: 503 }));
     assert.equal(ui.content(), '');
   });
 });

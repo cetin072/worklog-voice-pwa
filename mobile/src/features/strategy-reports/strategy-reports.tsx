@@ -44,6 +44,7 @@ export function TaejangStrategyReports({ client, config, ownerId }: Omit<Verifie
   const [open, setOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [state, setState] = useState<{ month: string; reports: StrategyReport[]; limited: boolean } | null>(null);
+  const [grant, setGrant] = useState<{ client: typeof client; config: typeof config; ownerId: string } | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'failed' | 'denied'>('loading');
   const sessionValid = useRef(true);
   const generation = useRef(0);
@@ -54,6 +55,7 @@ export function TaejangStrategyReports({ client, config, ownerId }: Omit<Verifie
     const auth = client.auth.onAuthStateChange((event, session) => {
       if (event !== 'INITIAL_SESSION' && session?.user.id !== ownerId) {
         sessionValid.current = false;
+        setGrant(null);
         setState(null);
         setSelectedId(null);
         setOpen(false);
@@ -80,6 +82,7 @@ export function TaejangStrategyReports({ client, config, ownerId }: Omit<Verifie
     void loadStrategyReportMonth({ client, config, ownerId, current }, month)
       .then(result => {
         if (!current()) return;
+        setGrant({ client, config, ownerId });
         setState({ month, ...result });
         setStatus('ready');
       })
@@ -88,6 +91,7 @@ export function TaejangStrategyReports({ client, config, ownerId }: Omit<Verifie
         setState(null);
         setSelectedId(null);
         if (error instanceof StrategyReportDenied) {
+          setGrant(null);
           setOpen(false);
           setStatus('denied');
         } else setStatus('failed');
@@ -95,8 +99,7 @@ export function TaejangStrategyReports({ client, config, ownerId }: Omit<Verifie
     return () => { active = false; };
   }, [client, config, ownerId, month, revision, supported]);
 
-  // The shortcut can render while the existing ERP authorization and monthly request run.
-  if (!supported || status === 'denied') return null;
+  if (!supported || status === 'denied' || grant?.ownerId !== ownerId || grant.client !== client || grant.config !== config) return null;
   const loading = status === 'loading';
   const failed = status === 'failed';
   const reports = state?.month === month ? state.reports : [];
