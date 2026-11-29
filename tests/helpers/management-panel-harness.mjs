@@ -29,5 +29,5 @@ export function managementBackHandler(context){
  }
  find(ast);
  if(!effect)throw Error('Missing production back handler');
- new Function('scope',`with(scope){${effect}}`)(context);
+ new Function('scope',`with(scope){${effect}}`)({meetingReturn:'settings', ...context});
 }

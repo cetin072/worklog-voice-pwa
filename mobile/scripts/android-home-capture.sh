@@ -24,11 +24,14 @@ for spec in '320 1.0' '390 1.0' '320 1.4'; do
   for attempt in $(seq 1 12); do
     adb shell uiautomator dump /sdcard/home-capture.xml >/dev/null
     adb pull /sdcard/home-capture.xml "$output/$name-top.xml" >/dev/null
-    if grep -q '이번 주' "$output/$name-top.xml"; then break; fi
+    if grep -q '오늘 날짜로 이동' "$output/$name-top.xml"; then break; fi
     sleep 1
   done
-  grep -q '이번 주' "$output/$name-top.xml"
-  grep -q '음성 기록 시작' "$output/$name-top.xml"
+  grep -q '오늘 날짜로 이동' "$output/$name-top.xml"
+  for label in '음성 기록 시작' '업무 직접 입력 열기' '사진 가져오기'; do
+    grep -q "$label" "$output/$name-top.xml"
+  done
+  if grep -q '회의 녹음 열기' "$output/$name-top.xml"; then exit 1; fi
   adb exec-out screencap -p > "$output/$name-top.png"
   # Real native bounds catch percentage rounding that can wrap the seventh column.
   python3 - "$output/$name-top.xml" <<'PYCALENDAR'
@@ -46,14 +49,49 @@ for weekday, date in zip(weekdays, dates):
     assert abs((wb[0]+wb[2])-(db[0]+db[2])) <= 4, 'Date/weekday column misaligned'
 print('Android seven-column calendar alignment PASS')
 PYCALENDAR
-  # Start above the floating recorder so the swipe reaches the scroll view.
+  # Scroll to verify the schedule and task interaction in the native layout.
   for page in 1 2 3; do
     adb shell input swipe "$((width / 2))" 540 "$((width / 2))" 220 500
     adb shell uiautomator dump /sdcard/home-capture.xml >/dev/null
     adb pull /sdcard/home-capture.xml "$output/$name-page-$page.xml" >/dev/null
     adb exec-out screencap -p > "$output/$name-page-$page.png"
   done
-  grep -q '알림 확인 필요' "$output/$name-"*.xml
+  # Return to the top, then tap the verified schedule row before checking its reminder.
+  for page in 1 2 3; do
+    adb shell input swipe "$((width / 2))" 260 "$((width / 2))" 650 400
+  done
+  reminder_verified=false
+  for page in 0 1 2 3; do
+    adb shell uiautomator dump /sdcard/home-capture.xml >/dev/null
+    adb pull /sdcard/home-capture.xml "$output/$name-agenda-$page.xml" >/dev/null
+    point=$(python3 - "$output/$name-agenda-$page.xml" <<'PYAGENDA'
+import re, sys, xml.etree.ElementTree as ET
+for node in ET.parse(sys.argv[1]).iter('node'):
+    if '검수용 일정:' in node.get('content-desc', '') and node.get('clickable') == 'true':
+        x1,y1,x2,y2 = map(int,re.findall(r'\d+',node.get('bounds')))
+        if y2 - y1 >= 40:
+            print((x1+x2)//2,(y1+y2)//2)
+            break
+PYAGENDA
+)
+    if [[ -n "$point" ]]; then
+      read -r x y <<< "$point"
+      adb shell input tap "$x" "$y"
+      for detail in 0 1 2; do
+        adb shell uiautomator dump /sdcard/home-capture.xml >/dev/null
+        adb pull /sdcard/home-capture.xml "$output/$name-details-$detail.xml" >/dev/null
+        if grep -q '검수용 일정:.*알림 확인 필요.*알림 설정 열기' "$output/$name-details-$detail.xml"; then
+          adb exec-out screencap -p > "$output/$name-details.png"
+          reminder_verified=true
+          break
+        fi
+        adb shell input swipe "$((width / 2))" 590 "$((width / 2))" 340 400
+      done
+      break
+    fi
+    adb shell input swipe "$((width / 2))" 570 "$((width / 2))" 350 400
+  done
+  [[ "$reminder_verified" == true ]]
   # Connection belongs to Settings; disconnected schedules have no Calendar CTA.
   if grep -q 'Google 캘린더 · 연결 준비' "$output/$name-"*.xml; then exit 1; fi
   for page in 1 2 3 4; do

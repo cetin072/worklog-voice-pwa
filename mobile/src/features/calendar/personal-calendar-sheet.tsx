@@ -16,13 +16,17 @@ const timeKey=(v: string)=>new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Seoul
 const shift=(v: string,n: number)=>new Date(Date.parse(v+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
 type Draft={id: string;requestId: string;revision: string|null;title: string;date: string;time: string;endDate: string;endTime: string;location: string;description: string};
 type Picker='date'|'time'|'endDate'|'endTime';
-export function PersonalCalendarSheet({onClose,onSaved,initialDate,repeatingWorks=[],onOpenRepeating}: {repeatingWorks?: RepeatingWork[];onOpenRepeating?(id:string,date?:string):void;onClose(): void;onSaved(): void;initialDate?: string}) {
+function newCalendarDraft(date: string): Draft {
+  return { id: Crypto.randomUUID(), requestId: Crypto.randomUUID(), revision: null, title: '',
+    date, time: '', endDate: '', endTime: '', location: '', description: '' };
+}
+export function PersonalCalendarSheet({onClose,onSaved,initialDate,startInDraft=false,repeatingWorks=[],onOpenRepeating}: {repeatingWorks?: RepeatingWork[];onOpenRepeating?(id:string,date?:string):void;onClose(): void;onSaved(): void;initialDate?: string;startInDraft?: boolean}) {
  const {client,config,session}=usePlatform(),insets=useSafeAreaInsets();
  const live=useRef(true),sequence=useRef(0),flight=useRef(false),owner=session?.user.id;
  const [month,setMonth]=useState(()=>(initialDate||dateKey(new Date().toISOString())).slice(0,7));
  const external=useExternalCalendar(month);
  const [data,setData]=useState<CalendarMonth|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
- const [draft,setDraft]=useState<Draft|null>(null),[dirty,setDirty]=useState(false),[picker,setPicker]=useState<Picker|null>(null),[expanded,setExpanded]=useState(false);
+ const [draft,setDraft]=useState<Draft|null>(()=>startInDraft?newCalendarDraft(initialDate||dateKey(new Date().toISOString())):null),[dirty,setDirty]=useState(false),[picker,setPicker]=useState<Picker|null>(null),[expanded,setExpanded]=useState(false);
  useEffect(()=>{live.current=true;return()=>{live.current=false;sequence.current++;};},[]);
  const request=<T,>(name: Parameters<typeof personalCalendarRequest>[1],body: Record<string,unknown>)=>{
   if(!client||!config||!owner)throw Error('CALENDAR_OWNER_CHANGED');

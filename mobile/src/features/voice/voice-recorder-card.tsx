@@ -10,7 +10,8 @@ import { useQuickVoicePcmCapture } from '@/src/features/voice/quick-voice-pcm';
 import { createLiveSpeechTranscript, type MobileTranscriptV1, type MobileTranscriptionProvider } from '@/src/features/voice/transcription-provider';
 import { createQuickVoiceRecognitionSession, type QuickVoiceRecognitionPort, type QuickVoiceRecognitionSession } from '@/src/features/voice/speech-recognition-session';
 import { secureSessionStorage } from '@/src/platform/secure-storage';
-import { mobileTheme } from '@/src/ui/theme';
+import { captureBlue, homePalette, mobileTheme, type HomePalette } from '@/src/ui/theme';
+import { LineIcon } from '@/src/ui/line-icon';
 import { reportQuickVoiceDebug } from '@/src/features/voice/quick-voice-debug';
 import { QUICK_VOICE_LAYOUT } from '@/src/features/voice/quick-voice-layout';
 
@@ -27,7 +28,7 @@ type QuickVoiceProps = Readonly<{
 type VoiceRecorderCardProps = {
   mode?: 'quick';
   embedded?: boolean;
-  onOpenMeetingRecording?: () => void;
+  palette?: HomePalette;
   onOpenWorklogInput?: (recognizedText?: string) => void;
   renderPhotoAction?: (disabled: boolean) => ReactNode;
   quickVoice?: QuickVoiceProps;
@@ -39,7 +40,7 @@ type VoiceRecorderCardProps = {
 } | {
   mode: 'meeting';
   embedded?: never;
-  onOpenMeetingRecording?: never;
+  palette?: never;
   renderPhotoAction?: never;
   onOpenWorklogInput?: (recognizedText?: string) => void;
   quickVoice?: QuickVoiceProps;
@@ -71,7 +72,7 @@ function quickStatus(phase: QuickVoicePhase) {
   return ({ idle: '대기', preparing: '녹음 준비 중', recording: '녹음 중', captured: '녹음 확인 중', transcribing: '한국어 전사 중', saving: '업무 저장 중', refreshing: '브리핑 새로고침 중', saved: '업무 저장 완료', transcript_error: '전사 재시도 필요', save_error: '저장 재시도 필요', refresh_error: '브리핑 새로고침 재시도 필요' } satisfies Record<QuickVoicePhase, string>)[phase];
 }
 
-export function VoiceRecorderCard({ mode = 'quick', embedded = false, onOpenWorklogInput, onOpenMeetingRecording, renderPhotoAction, quickVoice, navigationGuard, onQuickVoicePhaseChange, freezeQuickVoiceTimer = false }: VoiceRecorderCardProps) {
+export function VoiceRecorderCard({ mode = 'quick', embedded = false, onOpenWorklogInput, palette = homePalette(false), renderPhotoAction, quickVoice, navigationGuard, onQuickVoicePhaseChange, freezeQuickVoiceTimer = false }: VoiceRecorderCardProps) {
   const meeting = useMeetingRecordingSession();
   const quickCapture = useQuickVoicePcmCapture();
   const [quickPhase, applyQuickPhase] = useState<QuickVoicePhase>('idle');
@@ -513,22 +514,20 @@ export function VoiceRecorderCard({ mode = 'quick', embedded = false, onOpenWork
     const resultStyle = embedded ? styles.embeddedResult : styles.quickResult;
     const textLines = embedded ? undefined : 1;
     return <View pointerEvents="box-none" style={embedded ? styles.embeddedDock : [styles.quickDock, guidance || modelDownload ? { height: QUICK_VOICE_LAYOUT.dockHeight + 28 } : null]}>
-      <View pointerEvents="box-none" style={embedded ? styles.embeddedTop : styles.quickTopControl}>
-        {quickPhase === 'idle' && onOpenMeetingRecording ? <Pressable accessibilityRole="button" accessibilityLabel="회의 녹음 열기" style={embedded ? styles.embeddedMeeting : styles.quickStatusBubble} onPress={() => { if (!inFlight.current && quickPhase === 'idle') onOpenMeetingRecording(); }}>
-          <Text style={embedded ? styles.embeddedLabel : styles.quickStatusBubbleText}>회의 녹음</Text>
-        </Pressable> : <View pointerEvents="none" style={[styles.quickStatusBubble, isRecording ? styles.quickStatusBubbleRecording : statusDone ? styles.quickStatusBubbleDone : null]}>
+      {!embedded || (quickPhase !== 'idle' && quickPhase !== 'saved') ? <View pointerEvents="box-none" style={embedded ? styles.embeddedTop : styles.quickTopControl}>
+        <View pointerEvents="none" style={[styles.quickStatusBubble, isRecording ? styles.quickStatusBubbleRecording : statusDone ? styles.quickStatusBubbleDone : null]}>
           <Text numberOfLines={textLines} ellipsizeMode="tail" accessibilityLabel={statusText} style={[styles.quickStatusBubbleText, isRecording ? styles.quickStatusBubbleTextRecording : statusDone ? styles.quickStatusBubbleTextDone : null]}>{statusText}</Text>
-        </View>}
-      </View>
+        </View>
+      </View> : null}
       {quickPhase === 'transcribing' && modelDownload ? <Text numberOfLines={textLines} ellipsizeMode="tail" style={embedded ? styles.embeddedStatus : styles.quickProgress}>음성 모델 받는 중 · {formatBytes(modelDownload.bytesWritten)}{modelDownload.totalBytes ? ` / ${formatBytes(modelDownload.totalBytes)}` : ''}</Text> : null}
 
       <View pointerEvents="box-none" style={embedded ? styles.embeddedActions : styles.quickOrbitalRow}>
         {isRecording ? <Pressable key="cancel-recording" disabled={false} accessibilityRole="button" accessibilityLabel="녹음 취소" style={embedded ? styles.embeddedAction : [styles.quickAuxiliaryAction, styles.quickAuxiliaryActionLeft]} onPress={() => void cancelQuickVoice()}>
-          {!embedded ? <Text style={[styles.quickSideIcon, styles.quickCancelIcon]}>✕</Text> : null}
+          {embedded ? <LineIcon name="close" color={palette.sunday} size={17} /> : <Text style={[styles.quickSideIcon, styles.quickCancelIcon]}>✕</Text>}
           <Text style={[embedded ? styles.embeddedLabel : styles.quickSideLabel, styles.quickCancelLabel]}>{embedded ? '녹음 취소' : '취소'}</Text>
         </Pressable> : <Pressable key="open-manual-input" accessibilityRole="button" accessibilityLabel="업무 직접 입력 열기" disabled={!onOpenWorklogInput || quickActive} style={[embedded ? styles.embeddedAction : [styles.quickAuxiliaryAction, styles.quickAuxiliaryActionLeft], quickActive ? styles.quickSideActionDisabled : null]} onPress={() => onOpenWorklogInput?.()}>
-          {!embedded ? <Text style={styles.quickSideIcon}>✏️</Text> : null}
-          <Text style={embedded ? styles.embeddedLabel : styles.quickSideLabel}>{embedded ? '직접 입력' : '메모'}</Text>
+          {embedded ? <LineIcon name="pencil" color={palette.text} size={18} /> : <Text style={styles.quickSideIcon}>✏️</Text>}
+          <Text style={embedded ? [styles.embeddedLabel, { color: palette.text }] : styles.quickSideLabel}>{embedded ? '직접 입력' : '메모'}</Text>
         </Pressable>}
 
         <View pointerEvents="box-none" style={embedded ? styles.embeddedPrimary : styles.quickPrimaryControl}>
@@ -539,7 +538,7 @@ export function VoiceRecorderCard({ mode = 'quick', embedded = false, onOpenWork
             style={[embedded ? styles.embeddedMic : styles.quickMic, isRecording ? styles.quickMicActive : null, quickActive && !isRecording ? styles.quickMicBusy : null]}
             onPress={() => void (isRecording ? stopQuickVoice() : canStart ? startQuickVoice() : undefined)}
           >
-            {!embedded ? <Text allowFontScaling={false} style={styles.quickMicIcon}>{isRecording ? '■' : '🎙'}</Text> : null}
+            {embedded ? <LineIcon name={isRecording ? 'checkBox' : 'microphone'} color="#ffffff" size={18} /> : <Text allowFontScaling={false} style={styles.quickMicIcon}>{isRecording ? '■' : '🎙'}</Text>}
             <Text numberOfLines={textLines} adjustsFontSizeToFit={!embedded} maxFontSizeMultiplier={embedded ? undefined : 1.2} style={[styles.quickMicLabel, embedded && styles.embeddedMicLabel]}>
               {isRecording ? (embedded ? '녹음 끝내기' : '녹음 중') : quickActive ? '처리 중' : '음성 기록'}
             </Text>
@@ -556,8 +555,8 @@ export function VoiceRecorderCard({ mode = 'quick', embedded = false, onOpenWork
       </View>
 
       {isRecording
-        ? <Text numberOfLines={1} ellipsizeMode="tail" style={embedded ? styles.embeddedStatus : styles.quickGuidance}>{speechPreview || guidance}</Text>
-        : guidance && !modelDownload ? <Text numberOfLines={textLines} ellipsizeMode="tail" style={embedded ? styles.embeddedStatus : styles.quickGuidance}>{guidance}</Text> : null}
+        ? <Text numberOfLines={1} ellipsizeMode="tail" style={embedded ? [styles.embeddedStatus, { color: palette.muted }] : styles.quickGuidance}>{speechPreview || guidance}</Text>
+        : guidance && !modelDownload ? <Text numberOfLines={textLines} ellipsizeMode="tail" style={embedded ? [styles.embeddedStatus, { color: palette.muted }] : styles.quickGuidance}>{guidance}</Text> : null}
       {error ? <Text style={[styles.errorText, embedded && styles.embeddedError]}>{error}</Text> : null}
 
       {quickPhase === 'transcript_error' && quickAudio ? <View style={resultStyle}><Text style={styles.quickResultTitle}>녹음은 보관됐습니다.</Text><Text style={styles.meta}>녹음 길이 {formatDuration(quickAudio.signal.originalDurationMs ?? quickAudio.durationMs)}</Text><Button title="다시 인식" onPress={() => void transcribeCapturedAudio(quickAudio)} />{onOpenWorklogInput ? <Button title="업무 직접 입력" onPress={openDirectInputFallback} /> : null}</View> : null}
@@ -570,7 +569,7 @@ export function VoiceRecorderCard({ mode = 'quick', embedded = false, onOpenWork
       {quickPhase === 'transcript_error' ? <Button title="녹음 버리기" onPress={discardQuickVoice} /> : null}
       {quickPhase === 'save_error' && quickTranscript ? <View style={resultStyle}><Text style={styles.quickResultTitle}>{quickAudio ? '전사문을 보존했습니다.' : '이전 음성 기록을 복구했습니다.'}</Text><Text style={styles.meta}>다시 저장하면 같은 기록의 저장 여부를 확인합니다. 저장 후 기록을 편집해 수정할 수 있습니다.</Text><TextInput accessibilityLabel="보존된 전사문" multiline editable={false} style={styles.transcriptInput} value={editableTranscript} textAlignVertical="top" /><Button title="같은 업무 다시 저장" disabled={!saveAttempt.current} onPress={() => void retryQuickVoiceSave()} /><Button title="버리기" onPress={discardQuickVoice} /></View> : null}
       {quickPhase === 'refresh_error' ? <View style={resultStyle}><Text style={styles.quickResultTitle}>✅ 저장 완료 · 브리핑 갱신 실패</Text><Button title="브리핑만 다시 불러오기" onPress={() => void retryBriefing()} /></View> : null}
-      {!quickActive && !quickTranscript && !error ? <Text style={styles.quickHint}>가운데 마이크를 누르면 바로 기록합니다.</Text> : null}
+      {!embedded && !quickActive && !quickTranscript && !error ? <Text style={styles.quickHint}>가운데 마이크를 누르면 바로 기록합니다.</Text> : null}
     </View>;
   }
 
@@ -592,13 +591,12 @@ export function VoiceRecorderCard({ mode = 'quick', embedded = false, onOpenWork
 const styles = StyleSheet.create({
   embeddedDock: { gap: 4 },
   embeddedTop: { alignItems: 'flex-end' },
-  embeddedMeeting: { minHeight: 48, paddingHorizontal: 8, justifyContent: 'center' },
   embeddedActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'stretch', gap: 6 },
-  embeddedAction: { flexGrow: 1, flexBasis: 0, minWidth: 84, minHeight: 48, justifyContent: 'center', borderWidth: 1, borderColor: mobileTheme.colors.border, borderRadius: 10, backgroundColor: mobileTheme.colors.surface },
-  embeddedPrimary: { flexGrow: 1, flexBasis: 0, minWidth: 84 },
-  embeddedMic: { flexGrow: 1, minHeight: 48, justifyContent: 'center', alignItems: 'center', paddingVertical: 6, borderRadius: 10, backgroundColor: mobileTheme.colors.primary },
-  embeddedLabel: { paddingHorizontal: 3, fontSize: 14, fontWeight: '700', color: mobileTheme.colors.text, textAlign: 'center' },
-  embeddedMicLabel: { fontSize: 14, paddingHorizontal: 3, textAlign: 'center' },
+  embeddedAction: { flexGrow: 1, flexBasis: 0, minWidth: 76, minHeight: 48, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 4 },
+  embeddedPrimary: { flexGrow: 1.1, flexBasis: 0, minWidth: 76 },
+  embeddedMic: { flexGrow: 1, minHeight: 48, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', columnGap: 5, rowGap: 2, paddingHorizontal: 5, paddingVertical: 5, borderRadius: 10, backgroundColor: captureBlue },
+  embeddedLabel: { fontSize: 13, fontWeight: '700', textAlign: 'center', flexShrink: 1 },
+  embeddedMicLabel: { fontSize: 13, textAlign: 'center', flexShrink: 1 },
   embeddedStatus: { textAlign: 'center', color: mobileTheme.colors.textSecondary },
   embeddedResult: { gap: 6, padding: 8, borderColor: mobileTheme.colors.border, borderWidth: 1, borderRadius: 10 },
   embeddedError: { position: 'relative', left: 0, right: 0, bottom: 0 },

@@ -43,11 +43,11 @@ test('settings keeps account, notifications, app info, and account actions witho
   assert.doesNotMatch(mobileHome, /일정·알림 관리|CalendarConnection|scheduleSettings|Google\/휴대폰 Calendar/);
 });
 
-test('Quick Voice mirrors the web dock with a pass-through floating overlay while Home keeps schedules visible', () => {
+test('Quick Voice has a non-overlay footer while Home keeps schedules visible', () => {
   assert.match(mobileHome, /quickVoiceFooter: \{ flexShrink: 0/);
   assert.match(mobileHome, /pointerEvents="box-none"/);
   assert.match(voiceDock, /quickDock: \{ width: QUICK_VOICE_LAYOUT\.dockWidth/);
   assert.match(mobileHome, /quickVoiceFooter/);
   assert.match(mobileHome + fs.readFileSync('mobile/src/features/home/home-calendar.tsx', 'utf8'), /오늘 일정/);
-  assert.match(mobileHome, /이 기기 기준 · 알림 표시 도움말/);
+  assert.match(mobileHome, /<SettingsMenuItem title="알림·리마인더"/);
 });

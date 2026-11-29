@@ -16,7 +16,7 @@ test('actual bottom navigation preserves Home/Work and adds Taejang only with ve
  const js=ts.transpileModule(`${tabDefinitions.join('\n')}\nreturn (${tabs});`,{compilerOptions:{jsx:ts.JsxEmit.React}}).outputText;
  for (const canOpenTaejang of [false,true]) {
   const visited=[];
-  const scope={React:{createElement:(type,props,...children)=>({type,props:{...props,children}})},View:'View',Text:'Text',Pressable:'Pressable',styles:{},screen:canOpenTaejang?'taejang':'work',insets:{bottom:20},canOpenTaejang,setScreen:screen=>visited.push(screen)};
+  const scope={homeColors:{},LineIcon:'LineIcon',React:{createElement:(type,props,...children)=>({type,props:{...props,children}})},View:'View',Text:'Text',Pressable:'Pressable',styles:{},screen:canOpenTaejang?'taejang':'work',insets:{bottom:20},canOpenTaejang,setScreen:screen=>visited.push(screen)};
   const tree=new Function('scope',`with(scope){${js}}`)(scope);
   const buttons=nativeNodes(tree).filter(n=>n.props?.accessibilityRole==='tab');
   assert.deepEqual(buttons.map(n=>nativeWords(n).trim()),canOpenTaejang?['홈','업무','태장']:['홈','업무']);
@@ -27,7 +27,7 @@ test('actual bottom navigation preserves Home/Work and adds Taejang only with ve
  }
  assert.match(source,/bottomTabs: \{ flexShrink: 0/);
  assert.match(source,/paddingBottom: 16/);
- assert.match(source,/onOpenManagement=\{\(\)=>\{setManagementReturn\('home'\);setScreen\('subscriptions'\);\}\}/);
+ assert.match(source,/setManagementReturn\('settings'\);setScreen\('subscriptions'\)/);
 });
 
 test('both tabs share voice saves, with the same non-overlay input footer and labels',async()=>{
@@ -36,11 +36,11 @@ test('both tabs share voice saves, with the same non-overlay input footer and la
  for(const screen of ['home','work','settings','taejang']){
   let saves=0,refreshes=0,feedback;
   const styles={quickVoiceFooter:{flexShrink:0}};
-  const scope={React:{createElement:(type,props,...children)=>({type,props:{...props,children}})},View:'View',ScrollView:'ScrollView',VoiceRecorderCard:'VoiceRecorderCard',CaptureImportButton:'CaptureImportButton',styles,insets:{bottom:20},screen,showQuickVoice:screen==='home'||screen==='work',androidTouchSmoke:false,FORCE_WHISPER_FALLBACK_QA_MODE:false,prepareQuickVoiceWhisperProvider:()=>{},QUICK_VOICE_SPEECH_RECOGNITION:{},quickVoiceNavigation:{current:false},session:{user:{id:'owner'}},client:{},organizeVoiceRecord:async()=> '테라리움 폴더에 저장했습니다.',refreshQuickVoiceBriefing:async()=>refreshes++,getFreshAccessToken:async()=> 'synthetic',reminderSessionEpoch:{capture:()=>()=>true},saveWorklog:async(token,text,options)=>{assert.equal(token,'synthetic');assert.equal(text,'Synthetic task');assert.equal(options.sourceType,'voice');saves++;return {dataCoreWorkRecordId:'saved',scheduleIds:[]};},synchronizeSavedScheduleReminders:async()=>[],savedReminderMessage:()=> 'Saved',setSavedReminder:value=>feedback=value};
+  const scope={homeColors:{},LineIcon:'LineIcon',React:{createElement:(type,props,...children)=>({type,props:{...props,children}})},View:'View',ScrollView:'ScrollView',VoiceRecorderCard:'VoiceRecorderCard',CaptureImportButton:'CaptureImportButton',styles,insets:{bottom:20},screen,showQuickVoice:screen==='home'||screen==='work',androidTouchSmoke:false,FORCE_WHISPER_FALLBACK_QA_MODE:false,prepareQuickVoiceWhisperProvider:()=>{},QUICK_VOICE_SPEECH_RECOGNITION:{},quickVoiceNavigation:{current:false},session:{user:{id:'owner'}},client:{},organizeVoiceRecord:async()=> '테라리움 폴더에 저장했습니다.',refreshQuickVoiceBriefing:async()=>refreshes++,getFreshAccessToken:async()=> 'synthetic',reminderSessionEpoch:{capture:()=>()=>true},saveWorklog:async(token,text,options)=>{assert.equal(token,'synthetic');assert.equal(text,'Synthetic task');assert.equal(options.sourceType,'voice');saves++;return {dataCoreWorkRecordId:'saved',scheduleIds:[]};},synchronizeSavedScheduleReminders:async()=>[],savedReminderMessage:()=> 'Saved',setSavedReminder:value=>feedback=value};
   const tree=new Function('scope',`with(scope){${js}}`)(scope);
   if(screen==='settings'||screen==='taejang'){assert.equal(tree,null);continue;}
   const card=nativeNodes(tree).find(n=>n.type==='VoiceRecorderCard');assert.equal(card.props.mode,'quick');
-  assert.equal(tree.props.style,styles.quickVoiceFooter);
+  assert.equal(tree.props.style[0],styles.quickVoiceFooter);
   assert.equal(card.props.embedded,true);
   assert.equal(card.props.renderPhotoAction(false).props.label,'사진 가져오기');
   const result=await card.props.quickVoice.saveWorklog('Synthetic task',{});await card.props.quickVoice.refreshBriefing();

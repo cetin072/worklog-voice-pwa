@@ -46,3 +46,45 @@ export const mobileTheme = {
     input: 48,
   },
 } as const;
+
+const homeLight = {
+  background: '#f6f5f1',
+  surface: '#ffffff',
+  text: '#14243d',
+  muted: '#515e71',
+  line: '#d8dee7',
+  accent: '#2454d6',
+  selected: '#e2ebff',
+  overview: '#142844',
+  overviewText: '#ffffff',
+  overviewMuted: '#c9d8ed',
+  overviewDivider: '#536681',
+  late: '#ffda91',
+  sunday: '#a84635',
+  saturday: '#234fae',
+} as const;
+
+const homeDark: Record<keyof typeof homeLight, string> = {
+  background: '#101721',
+  surface: '#192331',
+  text: '#eef3fb',
+  muted: '#bac7d9',
+  line: '#3a4a60',
+  accent: '#9cb9ff',
+  selected: '#263d63',
+  overview: '#203555',
+  overviewText: '#ffffff',
+  overviewMuted: '#d7e2f2',
+  overviewDivider: '#647893',
+  late: '#ffda91',
+  sunday: '#ffac9c',
+  saturday: '#a2bdff',
+};
+
+export type HomePalette = Record<keyof typeof homeLight, string>;
+export function homePalette(dark: boolean): HomePalette {
+  return dark ? homeDark : homeLight;
+}
+
+export const captureBlue = '#2454d6';
+export const homeControl = 48;

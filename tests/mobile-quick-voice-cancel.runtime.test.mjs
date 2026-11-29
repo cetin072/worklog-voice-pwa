@@ -30,7 +30,7 @@ test('recording cancellation still disables audio mode and discards chunks if st
 
 test('the Work input strip shows named actions and leaves the recorder in place while canceling', async () => {
   const { QUICK_VOICE_LAYOUT } = await import('../mobile/src/features/voice/quick-voice-layout.ts');
-  const { mobileTheme } = await import('../mobile/src/ui/theme.ts');
+  const { mobileTheme, homePalette, captureBlue, homeControl } = await import('../mobile/src/ui/theme.ts');
   const calls = [];
   const guard = { current: false };
   const h = nativeComponentHarness('mobile/src/features/voice/voice-recorder-card.tsx', 'VoiceRecorderCard', {
@@ -44,13 +44,14 @@ test('the Work input strip shows named actions and leaves the recorder in place 
     '@/src/features/voice/transcription-provider': {},
     '@/src/features/voice/speech-recognition-session': {},
     '@/src/platform/secure-storage': {},
-    '@/src/ui/theme': { mobileTheme },
+    '@/src/ui/theme': { mobileTheme, homePalette, captureBlue, homeControl },
+    '@/src/ui/line-icon': { LineIcon: 'LineIcon' },
     '@/src/features/voice/quick-voice-debug': { reportQuickVoiceDebug() {} },
     '@/src/features/voice/quick-voice-layout': { QUICK_VOICE_LAYOUT },
   });
   const props = {
     embedded: true, quickVoice: { draftScope: '' }, navigationGuard: guard, freezeQuickVoiceTimer: true,
-    onOpenMeetingRecording: () => calls.push('meeting'), onOpenWorklogInput: () => calls.push('input'),
+    onOpenWorklogInput: () => calls.push('input'),
     renderPhotoAction: disabled => ({ type: 'Photo', props: { disabled } }),
   };
   const render = () => h.render(props);
@@ -58,9 +59,8 @@ test('the Work input strip shows named actions and leaves the recorder in place 
   try {
     assert.equal(render().props.style.position, undefined);
     assert.equal(nativeWords(action('업무 직접 입력 열기')).trim(), '직접 입력');
-    assert.equal(nativeWords(action('회의 녹음 열기')).trim(), '회의 녹음');
+    assert.equal(action('회의 녹음 열기'), undefined);
     action('업무 직접 입력 열기').props.onPress();
-    action('회의 녹음 열기').props.onPress();
     action('음성 기록 시작').props.onPress();
     await h.effects();
     assert.equal(guard.current, true);
@@ -69,7 +69,7 @@ test('the Work input strip shows named actions and leaves the recorder in place 
     action('녹음 취소').props.onPress();
     await h.effects();
     assert.equal(guard.current, false);
-    assert.deepEqual(calls, ['input', 'meeting', 'start', 'cancel']);
+    assert.deepEqual(calls, ['input', 'start', 'cancel']);
   } finally {
     h.close();
   }

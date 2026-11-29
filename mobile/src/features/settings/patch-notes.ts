@@ -9,6 +9,12 @@ export type PatchNoteEntry = {
 // Keep only changes that are already merged to main. Development-only notes live in .patch-notes/.
 export const MOBILE_PATCH_NOTES: PatchNoteEntry[] = [
   {
+    date: '2026-11-30',
+    title: '오늘 할 일이 바로 보이는 새 홈',
+    summary: '오늘 마감, 오늘 일정, 기한 지난 업무를 한눈에 보고 원하는 목록으로 이동할 수 있습니다.',
+    items: ['주간 달력에서 날짜를 선택하고 타임라인에서 일정을 열거나 추가할 수 있습니다.', '체크박스로 업무를 완료하고 필요하면 실행 취소할 수 있습니다. 수정과 삭제는 더보기에 있습니다.', '회의 녹음은 설정의 기록 도구에서 열 수 있습니다.'],
+  },
+  {
     date: '2026-11-29',
     title: '내 전략보고 빠른 조회와 본문 링크',
     summary: '로그인 뒤 전략보고를 미리 확인해 태장 탭을 다시 열 때 바로 볼 수 있습니다.',

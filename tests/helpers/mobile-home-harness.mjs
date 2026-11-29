@@ -5,7 +5,7 @@ const require = createRequire(new URL('../../mobile/package.json', import.meta.u
 const ts = require('typescript');
 const source = readFileSync(new URL('../../mobile/app/index.tsx', import.meta.url), 'utf8');
 const ast = ts.createSourceFile('home.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-const names = ['HomeTaskRow', 'seoulTodayKey', 'formatJournalDate', 'taskNote', 'formatSchedule', 'ReminderShortcut', 'TaskRow', 'NoteRow', 'formatNoteJournalDate', 'ScheduleRows'];
+const names = ['HomeTaskRow', 'seoulTodayKey', 'formatJournalDate', 'taskNote', 'formatSchedule', 'NoteRow', 'formatNoteJournalDate', 'ScheduleRows'];
 const declarations = ast.statements.filter(node => ts.isFunctionDeclaration(node) && names.includes(node.name.text)).map(node => node.getText(ast)).join('\n');
 const start = source.indexOf("{screen === 'home' ? <>") + "{screen === 'home' ? ".length;
 const end = source.indexOf("\n    {screen === 'journal'", start);
@@ -15,14 +15,15 @@ function findPhoto(node) { if (ts.isJsxAttribute(node) && node.name.getText(ast)
 findPhoto(ast);
 if (!photoAction) throw Error('Home Photo action is missing');
 const networkConstant = ast.statements.filter(node => ts.isVariableStatement(node) && node.declarationList.declarations.some(d => d.name.getText(ast) === 'NETWORK_CONNECTION_MESSAGE')).map(node => node.getText(ast)).join('\n');
-const undo = source.slice(source.indexOf('{undoTask ?'), source.indexOf('\n', source.indexOf('{undoTask ?')));
+const snackStart = source.indexOf("\n  {(screen === 'home' || screen === 'work') && ((screen === 'home' && undoTask)");
+const snack = source.slice(snackStart, source.indexOf('\n  {showQuickVoice ?', snackStart)).trim();
 const reviewHandler = source.slice(source.indexOf('  async function acknowledgeTaskReview('), source.indexOf('  async function undoPostponedTask('));
 const compiled = ts.transpileModule([
   networkConstant,
   declarations,
   reviewHandler,
-  'function renderHome() { return (<>' + undo + '{' + home + '}</>); }',
-  'return { renderHome, TaskRow, acknowledgeTaskReview, renderPhoto: ' + photoAction + ' };',
+  'function renderHome() { return (<>' + snack + '{' + home + '}</>); }',
+  'return { renderHome, acknowledgeTaskReview, renderPhoto: ' + photoAction + ' };',
 ].join('\n'), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React } }).outputText;
 export function homeHarness(context) {
  const states = []; let cursor = 0; let back; let cleanup;
@@ -30,6 +31,10 @@ export function homeHarness(context) {
  const base = { React: { createElement: node, Fragment: 'Fragment' }, View: 'View', Text: 'Text', Pressable: 'Pressable', Button: 'Button', ActivityIndicator: 'ActivityIndicator',
   useState(initial) { const i = cursor++; if (!(i in states)) states[i] = initial; return [states[i], value => { states[i] = typeof value === 'function' ? value(states[i]) : value; }]; },
   useEffect(fn) { cleanup?.(); cleanup = fn(); }, BackHandler: { addEventListener(_name, fn) { back = fn; return { remove() { back = null; } }; } },
+  LineIcon: 'LineIcon', homeColors: { surface: 'white', text: 'navy', muted: 'gray', accent: 'blue', line: 'gray' },
+  Alert: { alert(_title, _description, actions) { base.taskActions = actions; } },
+  useReminderStatus: () => '알림 확인 필요', messageTone: 'info', agendaTop: {current:0}, agendaOffset: {current:0}, taskTop: {current:0}, calendarTodayRevision: 0,
+  clearMessage() {}, setSavedReminder() {}, focusHomeTasks(key) { base.setTaskFilter(key); }, focusTodayAgenda() {}, openPersonalCalendar() {}, setMeetingReturn() {},
   styles: new Proxy({}, { get: (_o, key) => key }), sectionToneStyles: {},
   CompactReminderLabel: props => node('Pressable', { onPress: props.onPress, accessibilityLabel: `${props.title} 알림 확인 필요` }, '알림 확인 필요'),
   ScheduleReminderLabel: props => node('Text', {}, '알림 확인 필요'), MeetingRecordingBanner: () => null,
@@ -49,6 +54,10 @@ export function homeHarness(context) {
  base.setTaskFilter = key => { base.activeFilter = key; };
  base.setUpcomingExpanded = update => { base.upcomingExpanded = update(base.upcomingExpanded); };
  base.setExpandedBuckets = update => { base.expandedBuckets = update(base.expandedBuckets); };
+ const panel=nativeComponentHarness('mobile/src/features/home/home-overview-panel.tsx','HomeOverviewPanel',{
+  '@/src/ui/line-icon':{LineIcon:'LineIcon'}, '@/src/ui/theme':{homeControl:48},
+ });
+ base.HomeOverviewPanel=context?.HomeOverviewPanel ?? (props=>panel.render(props));
  const complete=nativeComponentHarness('mobile/src/ui/record-complete-button.tsx','RecordCompleteButton',{'./record-row-styles':{recordRowStyles:{complete:'inlineComplete',completeText:'inlineCompleteText'}}});
  base.RecordCompleteButton=props=>complete.render(props);
  base.setWorkDestination=()=>{};

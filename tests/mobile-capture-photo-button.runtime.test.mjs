@@ -8,6 +8,8 @@ const tick=()=>new Promise(r=>setImmediate(r));
 function harness({disabled=false,cancel=false,compact=true}={}) {
  const pushes=[],calls=[],effects=[];let finish;
  const modules={
+  '@/src/ui/line-icon':{LineIcon:'LineIcon'},
+  '@/src/ui/theme':{homePalette:()=>({}),homeControl:48},
   react:{useEffect:fn=>effects.push(fn()),useRef:value=>({current:value}),useState:value=>[value,()=>{}]},
   'react/jsx-runtime':{jsx:(type,props)=>({type,props}),jsxs:(type,props)=>({type,props})},
   'react-native':{Platform:{OS:'android'},Alert:{alert:()=>{}},Pressable:'Pressable',Text:'Text',View:'View',StyleSheet:{create:x=>x}},
