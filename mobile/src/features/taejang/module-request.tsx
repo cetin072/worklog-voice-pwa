@@ -1,36 +1,58 @@
 import { useRef, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { setStringAsync } from 'expo-clipboard';
+import { startActivityAsync } from 'expo-intent-launcher';
+import { openURL } from 'expo-linking';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { TaejangMenuIcon, TaejangMenuTile } from '../../ui/taejang-menu';
 import { mobileTheme } from '../../ui/theme';
 import { workspaceStyles } from '../../ui/workspace-styles';
 
 const requestTitle = '새 모듈 제작 의뢰';
+const recipient = 'cetin072072@gmail.com';
+const subject = '[태장 업무수첩] 모듈 제작 의뢰';
 const maxLength = 1500;
 
-export function TaejangModuleRequest() {
+export function TaejangModuleRequest({ description, onChangeDescription }: {
+  description: string;
+  onChangeDescription: (value: string) => void;
+}) {
   const insets = useSafeAreaInsets();
   const [open, setOpen] = useState(false);
-  const [description, setDescription] = useState('');
-  const [sharing, setSharing] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const activeShare = useRef(false);
-  const canShare = Boolean(description.trim()) && !sharing;
+  const [opening, setOpening] = useState(false);
+  const [mailUnavailable, setMailUnavailable] = useState(false);
+  const [copyNotice, setCopyNotice] = useState('');
+  const activeCompose = useRef(false);
+  const canCompose = Boolean(description.trim()) && !opening;
 
-  async function shareRequest() {
-    const details = description.trim();
-    if (!details || activeShare.current) return;
-    activeShare.current = true;
-    setSharing(true);
-    setFailed(false);
+  async function composeRequest() {
+    if (!description.trim() || activeCompose.current) return;
+    activeCompose.current = true;
+    setOpening(true);
+    setMailUnavailable(false);
+    setCopyNotice('');
     try {
-      await Share.share({ title: requestTitle, message: `${requestTitle}\n\n${details}` });
+      // mailto encodes line breaks as CRLF and treats each field as a separate value.
+      const body = description.replace(/\r\n|\r|\n/g, '\r\n');
+      const uri = `mailto:${recipient}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+      if (Platform.OS === 'android') await startActivityAsync('android.intent.action.SENDTO', { data: uri });
+      else await openURL(uri);
     } catch {
-      setFailed(true);
+      setMailUnavailable(true);
     } finally {
-      activeShare.current = false;
-      setSharing(false);
+      activeCompose.current = false;
+      setOpening(false);
     }
+  }
+
+  async function copy(value: string, label: string) {
+    try {
+      if (await setStringAsync(value)) {
+        setCopyNotice(`${label} 복사 완료`);
+        return;
+      }
+    } catch { /* Leave the address and draft visible for manual copy. */ }
+    setCopyNotice('복사하지 못했습니다. 주소나 내용을 길게 눌러 복사해 주세요.');
   }
 
   return <>
@@ -39,7 +61,7 @@ export function TaejangModuleRequest() {
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={[styles.screen, { paddingTop: insets.top }]}>
         <View style={styles.header}>
-          <Text accessibilityRole="header" style={workspaceStyles.title}>{requestTitle}</Text>
+          <Text accessibilityRole="header" style={[workspaceStyles.title, styles.flexText]}>{requestTitle}</Text>
           <Pressable accessibilityRole="button" style={workspaceStyles.refresh} onPress={() => setOpen(false)}>
             <Text style={workspaceStyles.link}>닫기</Text>
           </Pressable>
@@ -53,17 +75,30 @@ export function TaejangModuleRequest() {
           </View>
           <Text style={styles.label}>필요한 모듈 또는 메뉴</Text>
           <TextInput accessibilityLabel="필요한 모듈 또는 메뉴" value={description} maxLength={maxLength}
-            onChangeText={setDescription} multiline style={styles.input}
+            onChangeText={onChangeDescription} multiline style={styles.input}
             placeholder="예. 납품 예정 건을 한곳에서 보는 출고 일정 메뉴가 필요해요."
             placeholderTextColor={mobileTheme.colors.textMuted} />
-          <Pressable accessibilityRole="button" accessibilityState={{ disabled: !canShare, busy: sharing }}
-            disabled={!canShare} onPress={() => void shareRequest()}
-            style={[styles.button, !canShare && styles.disabled]}>
+          <Pressable accessibilityRole="button" accessibilityState={{ disabled: !canCompose, busy: opening }}
+            disabled={!canCompose} onPress={() => void composeRequest()}
+            style={[styles.button, !canCompose && styles.disabled]}>
             <Text accessibilityElementsHidden importantForAccessibility="no" style={styles.buttonText}>↗</Text>
-            <Text style={styles.buttonText}>{sharing ? '공유 열기 중' : '요청 내용 공유'}</Text>
+            <Text style={[styles.buttonText, styles.flexText]}>{opening ? '메일 작성창 여는 중' : '메일로 의뢰하기'}</Text>
           </Pressable>
-          <Text style={styles.description}>공유 화면에서 담당자나 보낼 앱을 선택할 수 있습니다.</Text>
-          {failed ? <Text accessibilityLiveRegion="polite" style={styles.error}>공유를 열지 못했습니다. 다시 시도해 주세요.</Text> : null}
+          <Text style={styles.description}>메일 작성창에서 내용을 확인하고 보낼 수 있습니다.</Text>
+          {mailUnavailable ? <>
+            <Text accessibilityLiveRegion="polite" style={styles.error}>메일 작성창을 열지 못했습니다. 받는 주소와 내용을 복사할 수 있습니다.</Text>
+            <Text selectable style={styles.description}>{recipient}</Text>
+            <View style={styles.copyActions}>
+              <Pressable accessibilityRole="button" style={workspaceStyles.refresh} onPress={() => void copy(recipient, '받는 주소')}>
+                <Text style={workspaceStyles.link}>받는 주소 복사</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" style={workspaceStyles.refresh} disabled={!description.trim()}
+                accessibilityState={{ disabled: !description.trim() }} onPress={() => void copy(description, '요청 내용')}>
+                <Text style={workspaceStyles.link}>요청 내용 복사</Text>
+              </Pressable>
+            </View>
+            {copyNotice ? <Text accessibilityLiveRegion="polite" style={styles.description}>{copyNotice}</Text> : null}
+          </> : null}
         </ScrollView>
       </KeyboardAvoidingView>
     </Modal> : null}
@@ -96,6 +131,8 @@ const styles = StyleSheet.create({
     backgroundColor: mobileTheme.colors.primary, borderRadius: mobileTheme.radius.control,
   },
   disabled: { opacity: 0.55 },
+  flexText: { flexShrink: 1 },
+  copyActions: { flexDirection: 'row', flexWrap: 'wrap', gap: mobileTheme.spacing.compact },
   buttonText: { color: mobileTheme.colors.primaryText, fontSize: 16, fontWeight: '800' },
   error: { color: mobileTheme.colors.danger, fontSize: 14 },
 });

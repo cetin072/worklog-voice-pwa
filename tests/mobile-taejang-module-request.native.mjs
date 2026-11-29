@@ -18,24 +18,30 @@ const code = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React },
 }).outputText;
 
-async function mount(t, share) {
+async function mount(t, { launch, copy = async () => true, platform = 'android', fontScale = 1 }) {
   const native = Object.fromEntries(
     ['ActivityIndicator', 'KeyboardAvoidingView', 'Modal', 'Pressable', 'ScrollView', 'Text', 'TextInput', 'View'].map(tag => [tag, tag]),
   );
   native.StyleSheet = { create: value => value };
-  native.Platform = { OS: 'android' };
-  native.Share = { share };
-  native.useWindowDimensions = () => ({ width: 320, fontScale: 1 });
+  native.Platform = { OS: platform };
+  native.useWindowDimensions = () => ({ width: 320, fontScale });
   const imports = {
     react: React, 'react-native': native,
+    'expo-clipboard': { setStringAsync: copy },
+    'expo-intent-launcher': { startActivityAsync: launch },
+    'expo-linking': { openURL: launch },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 16 }) },
     '../../ui/taejang-menu': loadTaejangMenu(ts, React, native, mobileTheme),
     '../../ui/theme': { mobileTheme }, '../../ui/workspace-styles': { workspaceStyles },
   };
   const exports = {};
   new Function('React', 'require', 'exports', code)(React, name => imports[name], exports);
+  function FormHarness() {
+    const [description, onChangeDescription] = React.useState('');
+    return React.createElement(exports.TaejangModuleRequest, { description, onChangeDescription });
+  }
   let renderer;
-  await act(() => { renderer = create(React.createElement(exports.TaejangModuleRequest)); });
+  await act(() => { renderer = create(React.createElement(FormHarness)); });
   t.after(() => act(() => renderer.unmount()));
   const text = node => typeof node === 'string' ? node : node.children.map(text).join('');
   const button = name => renderer.root.findAllByType('Pressable').find(node => text(node).includes(name));
@@ -54,32 +60,89 @@ test('module requests are shown inside the authorized Taejang tab grid', () => {
   assert.match(block, /<TaejangMenuGrid>[\s\S]*<TaejangModuleRequest/);
 });
 
-test('module requests open a dedicated form and share only the entered text on demand', async t => {
-  const sent = [];
-  const ui = await mount(t, async payload => { sent.push(payload); });
+test('all four colored cards keep their labels and switch to one column at large font sizes', async () => {
+  let dimensions = { width: 320, fontScale: 1 };
+  const native = {
+    ActivityIndicator: 'ActivityIndicator', Pressable: 'Pressable', Text: 'Text', View: 'View',
+    StyleSheet: { create: value => value }, useWindowDimensions: () => dimensions,
+  };
+  const { TaejangMenuGrid, TaejangMenuTile, taejangMenuTitles } = loadTaejangMenu(ts, React, native, mobileTheme);
+  const renderTiles = () => React.createElement(TaejangMenuGrid, null, Object.keys(taejangMenuTitles).map(kind =>
+    React.createElement(TaejangMenuTile, { kind, key: kind, onPress() {} })));
+  let renderer;
+  await act(() => { renderer = create(renderTiles()); });
+  try {
+    const buttons = () => renderer.root.findAllByType('Pressable');
+    const cardStyle = button => Object.assign({}, ...button.props.style({ pressed: false }).filter(Boolean));
+    assert.deepEqual(buttons().map(button => button.props.accessibilityLabel), Object.values(taejangMenuTitles));
+    assert.ok(buttons().every(button => cardStyle(button).width === '48%' && cardStyle(button).height === undefined));
+    assert.equal(new Set(buttons().map(button => cardStyle(button).backgroundColor)).size, 4);
+    dimensions = { width: 320, fontScale: 2 };
+    await act(() => renderer.update(renderTiles()));
+    assert.ok(buttons().every(button => cardStyle(button).width === '100%' && cardStyle(button).height === undefined));
+  } finally {
+    await act(() => renderer.unmount());
+  }
+});
+
+test('module requests open an email draft with an exact recipient, subject and multiline body', async t => {
+  const opened = [];
+  const ui = await mount(t, { launch: async (...args) => { opened.push(args); } });
   assert.equal(ui.modal(), undefined);
   await ui.tap('모듈 추가');
   assert.equal(ui.modal().props.presentationStyle, 'fullScreen');
   assert.match(ui.content(), /새 모듈 제작 의뢰/);
-  assert.equal(ui.button('요청 내용 공유').props.disabled, true);
+  assert.equal(ui.button('메일로 의뢰하기').props.disabled, true);
   await ui.type('  ');
-  assert.equal(ui.button('요청 내용 공유').props.disabled, true);
-  assert.deepEqual(sent, []);
-  await ui.type('  출고 일정 메뉴가 필요해요.  ');
-  assert.equal(ui.button('요청 내용 공유').props.disabled, false);
-  await ui.tap('요청 내용 공유');
-  assert.deepEqual(sent, [{ title: '새 모듈 제작 의뢰', message: '새 모듈 제작 의뢰\n\n출고 일정 메뉴가 필요해요.' }]);
+  assert.equal(ui.button('메일로 의뢰하기').props.disabled, true);
+  assert.deepEqual(opened, []);
+  const request = '  출고 일정 메뉴가 필요해요.\n\n예: 납품 & 검수 + 현황?  ';
+  await ui.type(request);
+  assert.equal(ui.button('메일로 의뢰하기').props.disabled, false);
+  await ui.tap('메일로 의뢰하기');
+  assert.equal(opened.length, 1);
+  assert.equal(opened[0][0], 'android.intent.action.SENDTO');
+  const url = new URL(opened[0][1].data);
+  assert.equal(url.protocol, 'mailto:');
+  assert.equal(url.pathname, 'cetin072072@gmail.com');
+  assert.deepEqual([...url.searchParams], [
+    ['subject', '[태장 업무수첩] 모듈 제작 의뢰'],
+    ['body', request.replaceAll('\n', '\r\n')],
+  ]);
+  assert.ok(url.href.includes('%0D%0A%0D%0A'));
+  assert.equal(ui.form().props.value, request);
+  assert.doesNotMatch(ui.content(), /전송 완료|접수 완료/);
 });
 
-test('a rejected share retains the request and closing returns to the tile', async t => {
-  const ui = await mount(t, async () => { throw Error('sharing unavailable'); });
+test('a missing email app offers separate copies and preserves the request across closing', async t => {
+  const copies = [];
+  const ui = await mount(t, {
+    launch: async () => { throw Error('mail unavailable'); },
+    copy: async value => { copies.push(value); return true; },
+    fontScale: 2,
+  });
   await ui.tap('모듈 추가');
-  await ui.type('담당별 메뉴 요청');
-  await ui.tap('요청 내용 공유');
-  assert.match(ui.content(), /공유를 열지 못했습니다/);
-  assert.equal(ui.form().props.value, '담당별 메뉴 요청');
+  const request = '담당별 메뉴 요청\n두 번째 줄';
+  await ui.type(request);
+  await ui.tap('메일로 의뢰하기');
+  assert.match(ui.content(), /메일 작성창을 열지 못했습니다/);
+  await ui.tap('받는 주소 복사');
+  await ui.tap('요청 내용 복사');
+  assert.deepEqual(copies, ['cetin072072@gmail.com', request]);
+  assert.equal(ui.form().props.value, request);
   await act(() => ui.modal().props.onRequestClose());
   assert.equal(ui.modal(), undefined);
   await ui.tap('모듈 추가');
-  assert.equal(ui.form().props.value, '담당별 메뉴 요청');
+  assert.equal(ui.form().props.value, request);
+});
+
+test('iOS opens the same mailto draft and leaves the form editable on return', async t => {
+  const opened = [];
+  const ui = await mount(t, { platform: 'ios', launch: async uri => { opened.push(uri); } });
+  await ui.tap('모듈 추가');
+  await ui.type('도움이 필요해요\n이어서 입력');
+  await ui.tap('메일로 의뢰하기');
+  assert.equal(opened.length, 1);
+  assert.equal(new URL(opened[0]).searchParams.get('body'), '도움이 필요해요\r\n이어서 입력');
+  assert.equal(ui.button('메일로 의뢰하기').props.disabled, false);
 });

@@ -380,6 +380,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
   useEffect(()=>{if(phase!=='ready')return;if (!session) { void cancelAllSubscriptionReminders().catch(() => undefined); return; }let current=true;void reconcileSubscriptionReminderOwner(session.user.id,()=>current).catch(()=>undefined);return()=>{current=false;};},[phase,session?.user.id]);
   const recurring = useRepeatingWork(config?.dataSchema === 'worklog' ? client : null, session?.user.id, phase === 'ready');
   const [workDestination,setWorkDestination] = useState<{ownerId:string;folderId:string|null|undefined;kind:'task'|'note'|'completed'}|null>(null);
+  const [moduleRequestDraft, setModuleRequestDraft] = useState('');
   const [managementReturn,setManagementReturn]=useState<'home'|'settings'>('settings');
   const [repeatCreating,setRepeatCreating]=useState(false);
   const repeatCreateTarget=useRef<string|null>(null);
@@ -1374,7 +1375,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
         <TaejangDailyReport access={taejangAccess} />
         {Platform.OS !== 'web' && client && config ? <TaejangStrategyReports key={session.user.id}
           client={client} config={config} ownerId={session.user.id} /> : null}
-        {Platform.OS !== 'web' ? <TaejangModuleRequest key={session.user.id + ':module-request'} /> : null}
+        {Platform.OS !== 'web' ? <TaejangModuleRequest description={moduleRequestDraft} onChangeDescription={setModuleRequestDraft} /> : null}
       </TaejangMenuGrid>
     </View> : null}
     {screen === 'work' && client ? <WorkFolders initialFolder={workDestination?.ownerId === session.user.id ? workDestination.folderId : undefined} initialSection={workDestination?.ownerId === session.user.id && workDestination.kind === 'note' ? 'notes' : workDestination?.ownerId === session.user.id && workDestination.kind === 'completed' ? 'completed' : 'tasks'} onViewChange={(scope, section) => setWorkDestination({ ownerId: session.user.id, folderId: scope === 'all' ? undefined : scope, kind: section === 'notes' ? 'note' : section === 'completed' ? 'completed' : 'task' })} userId={session.user.id} key={session.user.id} client={client} revision={homeCalendarRevision} busy={Boolean(taskBusyId) || Boolean(noteBusyId) || busy} onConvertNote={record => void openNoteEditor({ pageId: record.id, title: record.title }, true)} onAddDocumentTask={addTaskFromDocument} onJournal={openJournal} onSearch={() => { setSearchReturn('work'); setScreen('recordSearch'); }} onComplete={completeTaskInline} onEdit={record => record.action_kind === 'note' ? void openNoteEditor({ pageId: record.id, title: record.title }) : void openTaskEditor({ pageId: record.id, title: record.title, dueKey: record.due_at ? seoulDate(record.due_at) : undefined })} onDelete={record => confirmDeleteRecord(record.id, record.title, record.action_kind === 'note' ? 'note' : 'task')} onReminder={record => setReminderTarget({ recordId: record.id, title: record.title })}

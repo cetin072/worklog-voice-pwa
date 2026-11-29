@@ -20,7 +20,7 @@ module.exports = ({ config }) => {
       icon: `./assets/icons/${name}-1024.png`,
       adaptiveIcon: {
         foregroundImage: `./assets/icons/${name}-adaptive.png`,
-        backgroundColor: '#103244',
+        backgroundColor: name === 'worklog-qa-launcher' ? '#103244' : '#032A3C',
       },
     },
   };

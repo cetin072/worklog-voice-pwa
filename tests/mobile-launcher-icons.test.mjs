@@ -24,7 +24,9 @@ test('approved icon variants preserve app identity, permissions and version', ()
 });
 test('original approved PNG files are byte-for-byte preserved', () => {
   for (const [name, digest] of [
-    ['worklog-launcher', '917669bd70a8b6401e017093768ffdc1553e83c49b2cd117e4619464672a0616'],
+    ['worklog-launcher', 'f976bae1b342e03d5304984ec92c0f67067b700715f64bb842db980bf8a1f42c'],
     ['worklog-qa-launcher', 'd48c10831e1d6ace0baafe0c6b07245f1b10e28f98bb81c5b9190d582d422cb3'],
   ]) assert.equal(createHash('sha256').update(readFileSync(`mobile/assets/icons/${name}-1024.png`)).digest('hex'), digest);
+  assert.equal(createHash('sha256').update(readFileSync('mobile/assets/icons/worklog-launcher-adaptive.png')).digest('hex'),
+    '0472abada584bc8194f61630010389355d86a0bb85e8c22abb68b98708f85ce4');
 });
