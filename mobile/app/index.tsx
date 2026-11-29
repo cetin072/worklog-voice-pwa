@@ -3,7 +3,7 @@ import { workspaceStyles } from '@/src/ui/workspace-styles';
 import { WorkFolders } from '@/src/features/work/work-folders';
 import { organizeRecord } from '@/src/features/work/work-folders-store';
 import { TaejangDailyReport, useTaejangDailyReportAccess } from '@/src/features/daily-work-report/daily-work-report';
-import { TaejangStrategyReports } from '@/src/features/strategy-reports/strategy-reports';
+import { TaejangStrategyReports, useTaejangStrategyReportAccess } from '@/src/features/strategy-reports/strategy-reports';
 import { TaejangModuleRequest } from '@/src/features/taejang/module-request';
 import { TaejangMenuGrid } from '@/src/ui/taejang-menu';
 import { HabitsScreen } from '@/src/features/habits/habits-screen';
@@ -454,6 +454,10 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
   const [screen, applyScreen] = useState<AppScreen>(initialScreen);
   const taejangAccess = useTaejangDailyReportAccess(
     phase === 'ready' && !androidTouchSmoke ? client : null, config, session?.user.id,
+  );
+  const strategyReports = useTaejangStrategyReportAccess(
+    phase === 'ready' && !androidTouchSmoke && Platform.OS !== 'web' ? client : null,
+    config, session?.user.id, screen === 'taejang',
   );
   const canOpenTaejang = !!taejangAccess.grant;
   useEffect(() => {
@@ -1373,8 +1377,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
       <Text accessibilityRole="header" style={workspaceStyles.title}>태장</Text>
       <TaejangMenuGrid>
         <TaejangDailyReport access={taejangAccess} />
-        {Platform.OS !== 'web' && client && config ? <TaejangStrategyReports key={session.user.id}
-          client={client} config={config} ownerId={session.user.id} /> : null}
+        {strategyReports.canRead ? <TaejangStrategyReports access={strategyReports} /> : null}
         {Platform.OS !== 'web' ? <TaejangModuleRequest description={moduleRequestDraft} onChangeDescription={setModuleRequestDraft} /> : null}
       </TaejangMenuGrid>
     </View> : null}

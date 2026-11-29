@@ -1,4 +1,3 @@
-import { getFreshAccessToken } from '../../platform/authenticated-access';
 import type { VerifiedRpcAccess } from '../../platform/verified-public-rpc';
 
 const projectUrl = 'https://jgsxpdflgkqroecfjzxq.supabase.co';
@@ -35,9 +34,12 @@ export async function loadStrategyReportMonth(
 ): Promise<{ reports: StrategyReport[]; limited: boolean }> {
   if (!monthPattern.test(month)) throw Error('STRATEGY_INVALID_MONTH');
   if (!canUseStrategyReportSource(config) || !current()) throw new StrategyReportDenied();
-  const token = await getFreshAccessToken(client);
-  const actor = await client.auth.getUser(token);
-  if (!current() || actor.error || actor.data.user?.id !== ownerId) throw new StrategyReportDenied();
+  const { data: { session }, error } = await client.auth.getSession();
+  if (!current()) throw new StrategyReportDenied();
+  if (error) throw Error('STRATEGY_SESSION_UNAVAILABLE');
+  const token = session?.access_token.trim();
+  if (!token || session?.user.id !== ownerId) throw new StrategyReportDenied();
+  // ERP validates the token and authorizes its subject before returning report data.
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15_000);
   try {
