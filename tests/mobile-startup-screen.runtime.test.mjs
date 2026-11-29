@@ -6,16 +6,44 @@ import { createRequire } from 'node:module';
 // Resolve mobile first, then parent/root: both CI installation layouts are supported.
 const requireTestDependency=createRequire(new URL('../mobile/package.json',import.meta.url));
 const ts=requireTestDependency('typescript');
-const source=readFileSync(new URL('../mobile/src/features/startup/startup-screen.tsx',import.meta.url),'utf8');
+const sourceUrl=new URL('../mobile/src/features/startup/startup-screen.tsx',import.meta.url);
+const source=readFileSync(sourceUrl,'utf8');
+const launcherUrl=new URL('../mobile/assets/icons/worklog-launcher-1024.png',import.meta.url).href;
 const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText;
 function harness(){
  let states=[],effects=[],cursor=0,ec=0,timers=new Set();
  const react={useState(initial){const i=cursor++;if(!(i in states))states[i]=initial;return [states[i],value=>{states[i]=typeof value==='function'?value(states[i]):value;}];},useEffect(effect,deps){const i=ec++;const old=effects[i];if(!old||deps.some((v,j)=>v!==old.deps[j])){old?.cleanup?.();effects[i]={deps,cleanup:effect()};}}};
  const module={exports:{}};
- new Function('require','exports','setTimeout','clearTimeout',compiled)(name=>mobileUiMock(name,{ActivityIndicator:'Spinner'})??(name==='react'?react:name==='react-native'?{View:'View',Text:'Text',Button:'Button',ActivityIndicator:'Spinner',StyleSheet:{create:x=>x}}:name==='react/jsx-runtime'?{jsx:(type,props)=>({type,props}),jsxs:(type,props)=>({type,props}),Fragment:'Fragment'}:requireTestDependency(name)),module.exports,fn=>{timers.add(fn);return fn;},fn=>timers.delete(fn));
+ const native={View:'View',Image:'Image',ScrollView:'ScrollView',ActivityIndicator:'Spinner',StyleSheet:{create:x=>x}};
+ function requireStartup(name) {
+   if (name==='react') return react;
+   if (name==='react-native') return native;
+   if (name==='react/jsx-runtime') {
+     const jsx=(type,props)=>({type,props});
+     return {jsx,jsxs:jsx,Fragment:'Fragment'};
+   }
+   if (name.endsWith('.png')) return new URL(name,sourceUrl).href;
+   return mobileUiMock(name,native)??requireTestDependency(name);
+ }
+ new Function('require','exports','setTimeout','clearTimeout',compiled)(requireStartup,module.exports,fn=>{timers.add(fn);return fn;},fn=>timers.delete(fn));
  return {render(props={}){cursor=0;ec=0;return module.exports.StartupScreen(props);},expire(){for(const fn of [...timers]){timers.delete(fn);fn();}},get pending(){return timers.size;}};
 }
 function flatten(node){return !node||typeof node!=='object'?[]:[node,...[node.props?.children].flat(Infinity).flatMap(flatten)];}
+test('startup shows the approved launcher, title, one tagline, and the status for the current stage',()=>{
+ const h=harness();
+ const stages=[
+   ['account','내 업무공간에 연결하고 있어요'],
+   ['briefing','오늘의 업무와 일정을 준비하고 있어요'],
+ ];
+ for(const [stage,message] of stages){
+   const nodes=flatten(h.render({stage}));
+   assert.equal(nodes.find(n=>n.type==='Image')?.props.source,launcherUrl);
+   assert.deepEqual(nodes.filter(n=>n.type==='Text').map(n=>n.props.children),[
+     '업무수첩','말하면 기록되고, 일정까지 한눈에',message,
+   ]);
+   assert.equal(nodes.find(n=>n.props.accessibilityLiveRegion==='polite')?.props.children,message);
+ }
+});
 test('slow restore shows retry, retry resets spinner and watchdog without an artificial minimum wait',()=>{
  const h=harness();let retries=0;const props={onRetry:()=>retries++};
  assert.ok(flatten(h.render(props)).some(n=>n.type==='Spinner'));
