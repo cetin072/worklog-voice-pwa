@@ -1,3 +1,4 @@
+import { mobileUiMock } from './helpers/mobile-ui-mock.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { register, createRequire } from 'node:module';
@@ -5,7 +6,7 @@ import { readFileSync } from 'node:fs';
 register('./helpers/mobile-ts-loader.mjs', import.meta.url);
 const model = await import('../mobile/src/features/subscriptions/subscription-model.ts');
 const store = await import('../mobile/src/features/subscriptions/subscription-store.ts');
-const { mobileTheme } = await import('../mobile/src/ui/theme.ts');
+const { mobileThemeForMode } = await import('../mobile/src/ui/theme.ts');const mobileTheme = mobileThemeForMode('light');
 const ts = createRequire(new URL('../mobile/package.json',import.meta.url))('typescript');
 const nodes = tree => Array.isArray(tree) ? tree.flatMap(nodes) : tree && typeof tree==='object' ? [tree,...nodes(tree.props?.children)] : [];
 const words = tree => Array.isArray(tree) ? tree.map(words).join(' ') : tree && typeof tree==='object' ? words(tree.props?.children) : String(tree??'');
@@ -15,7 +16,7 @@ function form() {
  const React={createElement(type,props,...children){return typeof type==='function'?type({...props,children}):{type,props:{...props,children}};},useState(initial){const i=cursor++;if(!(i in state))state[i]=initial;return[state[i],v=>{state[i]=typeof v==='function'?v(state[i]):v;}];}};
  const native={Platform:{OS:'android'},StyleSheet:{create:s=>s},View:'View',Text:'Text',TextInput:'TextInput',Pressable:'Pressable'};
  const exp={};const js=ts.transpileModule(readFileSync('mobile/src/features/subscriptions/subscription-form.tsx','utf8'),{compilerOptions:{jsx:ts.JsxEmit.React,module:ts.ModuleKind.CommonJS}}).outputText;
- new Function('React','require','exports',js)(React,n=>n==='react'?React:n==='react-native'?native:n.includes('subscription-model')?model:n.includes('theme')?{mobileTheme}:{default:'DateTimePicker'},exp);
+ new Function('React','require','exports',js)(React,n=>mobileUiMock(n,native)??(n==='react'?React:n==='react-native'?native:n.includes('subscription-model')?model:n.includes('theme')?{mobileTheme}:{default:'DateTimePicker'}),exp);
  const props={initial:{...draft,paymentMethod:'',paymentName:''},busy:false,isNew:true,onSave:v=>{saved=v;},onCancel(){}};
  return {render(){cursor=0;return exp.SubscriptionForm(props);},saved:()=>saved,draftFrom:exp.draftFromSubscription};
 }

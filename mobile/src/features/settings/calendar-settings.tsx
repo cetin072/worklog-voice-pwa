@@ -1,11 +1,15 @@
+import { ThemedText as Text } from '@/src/ui/themed-controls';
+import { createThemedStyles } from '@/src/ui/theme';
+import { useThemeStyles } from '@/src/ui/appearance-provider';
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { useCalendarConnection } from '../calendar/use-calendar-connection';
 import { useExternalCalendar } from '../calendar/use-external-calendar';
 import { seoulDate } from '../home/home-calendar-model';
 import { CALENDAR_PERMISSION_NOTICE } from '../calendar/calendar-service';
 
 export function CalendarSettings() {
+  const styles = useThemeStyles(themedStyles);
   const connection = useCalendarConnection();
   const [showDetails, setShowDetails] = useState(false);
   const [refreshRequested, setRefreshRequested] = useState(false);
@@ -43,14 +47,14 @@ export function CalendarSettings() {
     </View> : null}
   </View>;
 }
-const styles = StyleSheet.create({
+const themedStyles = createThemedStyles(mobileTheme => StyleSheet.create({
   card: { padding: 14, gap: 8 },
   heading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  title: { fontSize: 16, fontWeight: '800', color: '#17191d' },
-  connectionStatus: { fontSize: 12, color: '#64748b' },
-  text: { fontSize: 15, lineHeight: 24, color: '#334155' },
+  title: { fontSize: 16, fontWeight: '800', color: mobileTheme.colors.text },
+  connectionStatus: { fontSize: 12, color: mobileTheme.colors.textMuted },
+  text: { fontSize: 15, lineHeight: 24, color: mobileTheme.colors.textSecondary },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  button: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 10 }, link: { fontSize: 14, color: '#1d4ed8' },
-  hint: { fontSize: 13, lineHeight: 20, color: '#64748b' },
-  detailsButton: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' }, details: { gap: 8 },
-});
+  button: { minHeight: mobileTheme.size.touchTarget, justifyContent: 'center', paddingHorizontal: 12, borderWidth: 1, borderColor: mobileTheme.colors.border, borderRadius: 10 }, link: { fontSize: 14, color: mobileTheme.colors.link },
+  hint: { fontSize: 13, lineHeight: 20, color: mobileTheme.colors.textMuted },
+  detailsButton: { minHeight: mobileTheme.size.touchTarget, justifyContent: 'center', alignSelf: 'flex-start' }, details: { gap: 8 },
+}));

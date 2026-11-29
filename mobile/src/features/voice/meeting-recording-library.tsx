@@ -1,7 +1,10 @@
+import { ThemedText as Text, ThemedTextInput as TextInput } from '@/src/ui/themed-controls';
+import { createThemedStyles } from '@/src/ui/theme';
+import { useThemeStyles, useMobileTheme } from '@/src/ui/appearance-provider';
 import { requireMeetingOwner } from './meeting-owner';
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Keyboard, KeyboardAvoidingView, Modal, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Keyboard, KeyboardAvoidingView, Modal, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
@@ -13,7 +16,7 @@ import {
   renameMeetingRecording,
   type MeetingRecordingEntry,
 } from './meeting-recordings';
-import { mobileTheme } from '@/src/ui/theme';
+
 import { formatMeetingMinutesForShare, type MeetingMinutesDocumentV1 } from './meeting-minutes-document';
 import { hasMeetingMinutes, loadMeetingMinutes, saveMeetingMinutes } from './meeting-minutes-storage';
 
@@ -45,6 +48,7 @@ function formatBytes(bytes: number | null) {
 }
 
 function MeetingRecordingPlayer({ recording }: { recording: MeetingRecordingEntry }) {
+  const styles = useThemeStyles(themedStyles);
   assertMeetingRecordingOwned(recording.id, recording.uri);
   const owner = requireMeetingOwner();
   const player = useAudioPlayer(recording.uri, { updateInterval: 250 });
@@ -104,6 +108,8 @@ function MeetingMinutesEditor({ recording, onClose }: {
   recording: MeetingRecordingEntry;
   onClose(): void;
 }) {
+  const styles = useThemeStyles(themedStyles);
+  const mobileTheme = useMobileTheme();
   const owner = requireMeetingOwner();
   const [transcriptText, setTranscriptText] = useState('');
   const [minutesText, setMinutesText] = useState('');
@@ -263,6 +269,7 @@ function MeetingMinutesEditor({ recording, onClose }: {
 }
 
 export function MeetingRecordingLibrary({ refreshToken = 0 }: { refreshToken?: number }) {
+  const styles = useThemeStyles(themedStyles);
   const [items, setItems] = useState<readonly MeetingRecordingEntry[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -426,14 +433,14 @@ export function MeetingRecordingLibrary({ refreshToken = 0 }: { refreshToken?: n
   </View>;
 }
 
-const styles = StyleSheet.create({
+const themedStyles = createThemedStyles(mobileTheme => StyleSheet.create({
   minutesKeyboard: { flex: 1, backgroundColor: mobileTheme.colors.surface },
   minutesModal: { flex: 1, backgroundColor: mobileTheme.colors.surface },
   minutesScroll: { flex: 1 },
   minutesFooter: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 8, borderTopWidth: 1, borderTopColor: mobileTheme.colors.border, backgroundColor: mobileTheme.colors.surface, gap: 6 },
   minutesHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16, borderBottomWidth: 1, borderBottomColor: mobileTheme.colors.border },
   minutesHeading: { fontSize: 20, fontWeight: '800', color: mobileTheme.colors.text },
-  minutesClose: { minHeight: 40, paddingHorizontal: 12, justifyContent: 'center' },
+  minutesClose: { minHeight: mobileTheme.size.touchTarget, paddingHorizontal: 12, justifyContent: 'center' },
   minutesContent: { gap: 12, padding: 16, paddingBottom: 36 },
   minutesHelp: { fontSize: 13, color: mobileTheme.colors.textSecondary, lineHeight: 19 },
   minutesLabel: { fontSize: 14, fontWeight: '800', color: mobileTheme.colors.text },
@@ -443,15 +450,15 @@ const styles = StyleSheet.create({
   minutesSuccess: { fontSize: 13, color: mobileTheme.colors.success },
   minutesFootnote: { fontSize: 12, color: mobileTheme.colors.textMuted, lineHeight: 18 },
   library: { gap: 10, paddingTop: 8 },
-  recordingSearch: { minHeight: 44, paddingHorizontal: 12, borderWidth: 1, borderColor: mobileTheme.colors.border, borderRadius: mobileTheme.radius.compact, color: mobileTheme.colors.text, backgroundColor: mobileTheme.colors.surface },
+  recordingSearch: { minHeight: mobileTheme.size.touchTarget, paddingHorizontal: 12, borderWidth: 1, borderColor: mobileTheme.colors.border, borderRadius: mobileTheme.radius.compact, color: mobileTheme.colors.text, backgroundColor: mobileTheme.colors.surface },
   recordingCount: { fontSize: 12, color: mobileTheme.colors.textSecondary },
   recordingGroup: { gap: 6 },
   monthHeading: { fontSize: 13, fontWeight: '800', color: mobileTheme.colors.textSecondary, marginTop: 12 },
-  moreRecordings: { minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: mobileTheme.radius.compact, borderWidth: 1, borderColor: mobileTheme.colors.border },
+  moreRecordings: { minHeight: mobileTheme.size.touchTarget, alignItems: 'center', justifyContent: 'center', borderRadius: mobileTheme.radius.compact, borderWidth: 1, borderColor: mobileTheme.colors.border },
   libraryHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 },
   libraryEyebrow: { fontSize: 11, fontWeight: '800', color: mobileTheme.colors.textMuted, letterSpacing: 0.7 },
   libraryTitle: { fontSize: 17, fontWeight: '800', color: mobileTheme.colors.text, marginTop: 2 },
-  reloadAction: { minHeight: 38, paddingHorizontal: 12, justifyContent: 'center', borderRadius: mobileTheme.radius.compact, borderWidth: 1, borderColor: mobileTheme.colors.border, backgroundColor: mobileTheme.colors.surface },
+  reloadAction: { minHeight: mobileTheme.size.touchTarget, paddingHorizontal: 12, justifyContent: 'center', borderRadius: mobileTheme.radius.compact, borderWidth: 1, borderColor: mobileTheme.colors.border, backgroundColor: mobileTheme.colors.surface },
   reloadText: { fontSize: 12, fontWeight: '800', color: mobileTheme.colors.link },
   recordingRow: { gap: 8, padding: 12, borderRadius: mobileTheme.radius.control, borderWidth: 1, borderColor: mobileTheme.colors.borderSubtle, backgroundColor: mobileTheme.colors.neutralBackground },
   recordingMain: { flexDirection: 'row', alignItems: 'center', gap: 10 },
@@ -466,22 +473,22 @@ const styles = StyleSheet.create({
   playerProgressRow: { flexDirection: 'row', justifyContent: 'space-between' },
   playerTime: { fontSize: 11, color: mobileTheme.colors.textMuted, fontVariant: ['tabular-nums'] },
   playerActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
-  smallAction: { minHeight: 40, paddingHorizontal: 10, alignItems: 'center', justifyContent: 'center', borderRadius: mobileTheme.radius.compact, borderWidth: 1, borderColor: mobileTheme.colors.border, backgroundColor: mobileTheme.colors.surface },
+  smallAction: { minHeight: mobileTheme.size.touchTarget, paddingHorizontal: 10, alignItems: 'center', justifyContent: 'center', borderRadius: mobileTheme.radius.compact, borderWidth: 1, borderColor: mobileTheme.colors.border, backgroundColor: mobileTheme.colors.surface },
   smallActionText: { fontSize: 12, fontWeight: '700', color: mobileTheme.colors.textSecondary },
-  playAction: { minHeight: 44, paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center', borderRadius: mobileTheme.radius.control, backgroundColor: mobileTheme.colors.primary },
+  playAction: { minHeight: mobileTheme.size.touchTarget, paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center', borderRadius: mobileTheme.radius.control, backgroundColor: mobileTheme.colors.primary },
   playActionText: { fontSize: 13, fontWeight: '800', color: mobileTheme.colors.primaryText },
   rowActions: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 8 },
   renameAction: { minHeight: 34, paddingHorizontal: 10, justifyContent: 'center' },
   renameActionText: { fontSize: 12, fontWeight: '800', color: mobileTheme.colors.link },
   renameEditor: { gap: 8, paddingTop: 4 },
-  renameInput: { minHeight: 42, borderWidth: 1, borderColor: mobileTheme.colors.border, borderRadius: mobileTheme.radius.compact, paddingHorizontal: 11, backgroundColor: mobileTheme.colors.surface, color: mobileTheme.colors.text },
+  renameInput: { minHeight: mobileTheme.size.touchTarget, borderWidth: 1, borderColor: mobileTheme.colors.border, borderRadius: mobileTheme.radius.compact, paddingHorizontal: 11, backgroundColor: mobileTheme.colors.surface, color: mobileTheme.colors.text },
   renameActions: { flexDirection: 'row', gap: 8 },
-  renameSecondary: { flex: 1, minHeight: 40, alignItems: 'center', justifyContent: 'center', borderRadius: mobileTheme.radius.compact, borderWidth: 1, borderColor: mobileTheme.colors.border, backgroundColor: mobileTheme.colors.surface },
+  renameSecondary: { flex: 1, minHeight: mobileTheme.size.touchTarget, alignItems: 'center', justifyContent: 'center', borderRadius: mobileTheme.radius.compact, borderWidth: 1, borderColor: mobileTheme.colors.border, backgroundColor: mobileTheme.colors.surface },
   renameSecondaryText: { fontSize: 12, fontWeight: '800', color: mobileTheme.colors.textSecondary },
-  renamePrimary: { flex: 1, minHeight: 40, alignItems: 'center', justifyContent: 'center', borderRadius: mobileTheme.radius.compact, backgroundColor: mobileTheme.colors.primary },
+  renamePrimary: { flex: 1, minHeight: mobileTheme.size.touchTarget, alignItems: 'center', justifyContent: 'center', borderRadius: mobileTheme.radius.compact, backgroundColor: mobileTheme.colors.primary },
   renamePrimaryText: { fontSize: 12, fontWeight: '800', color: mobileTheme.colors.primaryText },
   deleteAction: { alignSelf: 'flex-end', minHeight: 34, paddingHorizontal: 10, justifyContent: 'center' },
   deleteText: { fontSize: 12, fontWeight: '800', color: mobileTheme.colors.danger },
   emptyText: { fontSize: 13, color: mobileTheme.colors.textMuted, lineHeight: 19, paddingVertical: 8 },
   errorText: { fontSize: 12, color: mobileTheme.colors.danger, lineHeight: 18 },
-});
+}));

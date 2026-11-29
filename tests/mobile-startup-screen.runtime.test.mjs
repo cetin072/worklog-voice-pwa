@@ -1,3 +1,4 @@
+import { mobileUiMock } from './helpers/mobile-ui-mock.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -11,7 +12,7 @@ function harness(){
  let states=[],effects=[],cursor=0,ec=0,timers=new Set();
  const react={useState(initial){const i=cursor++;if(!(i in states))states[i]=initial;return [states[i],value=>{states[i]=typeof value==='function'?value(states[i]):value;}];},useEffect(effect,deps){const i=ec++;const old=effects[i];if(!old||deps.some((v,j)=>v!==old.deps[j])){old?.cleanup?.();effects[i]={deps,cleanup:effect()};}}};
  const module={exports:{}};
- new Function('require','exports','setTimeout','clearTimeout',compiled)(name=>name==='react'?react:name==='react-native'?{View:'View',Text:'Text',Button:'Button',ActivityIndicator:'Spinner',StyleSheet:{create:x=>x}}:name==='react/jsx-runtime'?{jsx:(type,props)=>({type,props}),jsxs:(type,props)=>({type,props}),Fragment:'Fragment'}:requireTestDependency(name),module.exports,fn=>{timers.add(fn);return fn;},fn=>timers.delete(fn));
+ new Function('require','exports','setTimeout','clearTimeout',compiled)(name=>mobileUiMock(name,{ActivityIndicator:'Spinner'})??(name==='react'?react:name==='react-native'?{View:'View',Text:'Text',Button:'Button',ActivityIndicator:'Spinner',StyleSheet:{create:x=>x}}:name==='react/jsx-runtime'?{jsx:(type,props)=>({type,props}),jsxs:(type,props)=>({type,props}),Fragment:'Fragment'}:requireTestDependency(name)),module.exports,fn=>{timers.add(fn);return fn;},fn=>timers.delete(fn));
  return {render(props={}){cursor=0;ec=0;return module.exports.StartupScreen(props);},expire(){for(const fn of [...timers]){timers.delete(fn);fn();}},get pending(){return timers.size;}};
 }
 function flatten(node){return !node||typeof node!=='object'?[]:[node,...[node.props?.children].flat(Infinity).flatMap(flatten)];}

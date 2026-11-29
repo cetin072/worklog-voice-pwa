@@ -1,3 +1,5 @@
+import { AppAppearanceProvider, useMobileTheme } from '@/src/ui/appearance-provider';
+import { StatusBar } from 'expo-status-bar';
 import { CaptureShareGate } from '@/src/features/capture/capture-share-gate';
 import { useEffect } from 'react';
 import { AppUpdatePrompt } from '@/src/features/startup/app-update-prompt';
@@ -10,13 +12,19 @@ import { MeetingRecordingProvider } from '@/src/features/voice/meeting-recording
 import { AppErrorBoundary } from '@/src/ui/app-error-boundary';
 
 export default function RootLayout() {
+  return <AppAppearanceProvider><AppLayout /></AppAppearanceProvider>;
+}
+
+function AppLayout() {
+  const { mode, colors } = useMobileTheme();
   useEffect(() => { configureScheduleNotificationHandler(); }, []);
   return (
     <AppErrorBoundary>
       <SafeAreaProvider>
         <PlatformProvider>
           <MeetingRecordingProvider>
-            <Stack screenOptions={{ headerShown: false }} />
+            <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
+            <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }} />
             <AppUpdatePrompt />
             <CaptureShareGate />
           </MeetingRecordingProvider>

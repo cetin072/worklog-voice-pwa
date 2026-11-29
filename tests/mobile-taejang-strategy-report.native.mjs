@@ -1,3 +1,4 @@
+import { mobileUiMock } from './helpers/mobile-ui-mock.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire, register } from 'node:module';
@@ -9,7 +10,7 @@ const api = await import('../mobile/src/features/strategy-reports/strategy-repor
 const { loadStrategyReportMonth, StrategyReportDenied } = api;
 const links = await import('../mobile/src/features/strategy-reports/strategy-report-links.ts');
 const { workspaceStyles } = await import('../mobile/src/ui/workspace-styles.ts');
-const { mobileTheme } = await import('../mobile/src/ui/theme.ts');
+const { mobileThemeForMode } = await import('../mobile/src/ui/theme.ts');const mobileTheme = mobileThemeForMode('light');
 const requireMobile = createRequire(new URL('../mobile/package.json', import.meta.url));
 const React = requireMobile('react');
 const { act, create } = requireMobile('react-test-renderer');
@@ -74,7 +75,7 @@ async function mount(t, transport, { showTab = true, launchError = false } = {})
     './strategy-report-api': { ...api, loadStrategyReportMonth: (auth, date) => loadStrategyReportMonth(auth, date, transport) },
   };
   const exports = {};
-  new Function('React', 'require', 'exports', componentCode)(React, name => imports[name], exports);
+  new Function('React', 'require', 'exports', componentCode)(React, name => mobileUiMock(name, native, imports[name]) ?? imports[name], exports);
   function SignedInHome({ show }) {
     const reportAccess = exports.useTaejangStrategyReportAccess(client, config, ownerId, show);
     return show && reportAccess.canRead

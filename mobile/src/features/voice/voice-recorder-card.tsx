@@ -1,5 +1,8 @@
+import { ThemedButton as Button, ThemedText as Text, ThemedTextInput as TextInput } from '@/src/ui/themed-controls';
+import { captureBlue, type HomePalette, createThemedStyles, quickCaptureControl } from '@/src/ui/theme';
+import { useThemeStyles, useMobileTheme } from '@/src/ui/appearance-provider';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Alert, Button, Platform, Pressable, StyleSheet, Text, TextInput, Vibration, View } from 'react-native';
+import { Alert, Platform, Pressable, StyleSheet, Vibration, View } from 'react-native';
 
 import { type QuickVoicePcmAudioInput } from '@/src/features/voice/audio-input';
 import { createQuickVoiceDraftStorage } from '@/src/features/voice/quick-voice-draft';
@@ -10,7 +13,7 @@ import { useQuickVoicePcmCapture } from '@/src/features/voice/quick-voice-pcm';
 import { createLiveSpeechTranscript, type MobileTranscriptV1, type MobileTranscriptionProvider } from '@/src/features/voice/transcription-provider';
 import { createQuickVoiceRecognitionSession, type QuickVoiceRecognitionPort, type QuickVoiceRecognitionSession } from '@/src/features/voice/speech-recognition-session';
 import { secureSessionStorage } from '@/src/platform/secure-storage';
-import { captureBlue, homePalette, mobileTheme, type HomePalette } from '@/src/ui/theme';
+
 import { LineIcon } from '@/src/ui/line-icon';
 import { reportQuickVoiceDebug } from '@/src/features/voice/quick-voice-debug';
 import { QUICK_VOICE_LAYOUT } from '@/src/features/voice/quick-voice-layout';
@@ -72,7 +75,10 @@ function quickStatus(phase: QuickVoicePhase) {
   return ({ idle: '대기', preparing: '녹음 준비 중', recording: '녹음 중', captured: '녹음 확인 중', transcribing: '한국어 전사 중', saving: '업무 저장 중', refreshing: '브리핑 새로고침 중', saved: '업무 저장 완료', transcript_error: '전사 재시도 필요', save_error: '저장 재시도 필요', refresh_error: '브리핑 새로고침 재시도 필요' } satisfies Record<QuickVoicePhase, string>)[phase];
 }
 
-export function VoiceRecorderCard({ mode = 'quick', embedded = false, onOpenWorklogInput, palette = homePalette(false), renderPhotoAction, quickVoice, navigationGuard, onQuickVoicePhaseChange, freezeQuickVoiceTimer = false }: VoiceRecorderCardProps) {
+export function VoiceRecorderCard({ mode = 'quick', embedded = false, onOpenWorklogInput, palette: paletteOverride, renderPhotoAction, quickVoice, navigationGuard, onQuickVoicePhaseChange, freezeQuickVoiceTimer = false }: VoiceRecorderCardProps) {
+  const styles = useThemeStyles(themedStyles);
+  const mobileTheme = useMobileTheme();
+  const palette = paletteOverride ?? mobileTheme.palette;
   const meeting = useMeetingRecordingSession();
   const quickCapture = useQuickVoicePcmCapture();
   const [quickPhase, applyQuickPhase] = useState<QuickVoicePhase>('idle');
@@ -538,7 +544,7 @@ export function VoiceRecorderCard({ mode = 'quick', embedded = false, onOpenWork
             style={[embedded ? styles.embeddedMic : styles.quickMic, isRecording ? styles.quickMicActive : null, quickActive && !isRecording ? styles.quickMicBusy : null]}
             onPress={() => void (isRecording ? stopQuickVoice() : canStart ? startQuickVoice() : undefined)}
           >
-            {embedded ? <LineIcon name={isRecording ? 'checkBox' : 'microphone'} color="#ffffff" size={18} /> : <Text allowFontScaling={false} style={styles.quickMicIcon}>{isRecording ? '■' : '🎙'}</Text>}
+            {embedded ? <LineIcon name={isRecording ? 'checkBox' : 'microphone'} color={mobileTheme.colors.primaryText} size={18} /> : <Text allowFontScaling={false} style={styles.quickMicIcon}>{isRecording ? '■' : '🎙'}</Text>}
             <Text numberOfLines={textLines} adjustsFontSizeToFit={!embedded} maxFontSizeMultiplier={embedded ? undefined : 1.2} style={[styles.quickMicLabel, embedded && styles.embeddedMicLabel]}>
               {isRecording ? (embedded ? '녹음 끝내기' : '녹음 중') : quickActive ? '처리 중' : '음성 기록'}
             </Text>
@@ -546,7 +552,7 @@ export function VoiceRecorderCard({ mode = 'quick', embedded = false, onOpenWork
           </Pressable>
         </View>
 
-        {!embedded || Platform.OS === 'android' ? <View pointerEvents={renderPhotoAction ? 'auto' : 'none'} style={embedded ? styles.embeddedAction : [styles.quickAuxiliaryStatus, styles.quickAuxiliaryStatusRight]}>
+        {!embedded || Platform.OS === 'android' ? <View pointerEvents={renderPhotoAction ? 'auto' : 'none'} style={embedded ? styles.embeddedColumn : [styles.quickAuxiliaryStatus, styles.quickAuxiliaryStatusRight]}>
           {renderPhotoAction ? renderPhotoAction(quickActive) : <>
           <Text style={styles.quickStatusIcon}>{statusDone ? '✓' : quickPhase === 'transcript_error' || quickPhase === 'save_error' ? '!' : '●'}</Text>
           <Text style={styles.quickSideLabel}>{statusDone ? '저장됨' : isRecording ? '녹음 중' : quickPhase === 'idle' ? '대기' : '처리 중'}</Text>
@@ -588,62 +594,63 @@ export function VoiceRecorderCard({ mode = 'quick', embedded = false, onOpenWork
   </View>;
 }
 
-const styles = StyleSheet.create({
+const themedStyles = createThemedStyles(mobileTheme => StyleSheet.create({
   embeddedDock: { gap: 4 },
   embeddedTop: { alignItems: 'flex-end' },
   embeddedActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'stretch', gap: 6 },
-  embeddedAction: { flexGrow: 1, flexBasis: 0, minWidth: 76, minHeight: 48, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 4 },
+  embeddedAction: { ...quickCaptureControl, flexGrow: 1, flexBasis: 0, minWidth: 76 },
+  embeddedColumn: { flexGrow: 1, flexBasis: 0, minWidth: 76 },
   embeddedPrimary: { flexGrow: 1.1, flexBasis: 0, minWidth: 76 },
-  embeddedMic: { flexGrow: 1, minHeight: 48, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', columnGap: 5, rowGap: 2, paddingHorizontal: 5, paddingVertical: 5, borderRadius: 10, backgroundColor: captureBlue },
-  embeddedLabel: { fontSize: 13, fontWeight: '700', textAlign: 'center', flexShrink: 1 },
-  embeddedMicLabel: { fontSize: 13, textAlign: 'center', flexShrink: 1 },
+  embeddedMic: { ...quickCaptureControl, flexGrow: 1, borderRadius: 10, backgroundColor: captureBlue },
+  embeddedLabel: { includeFontPadding: false, fontSize: 13, fontWeight: '700', textAlign: 'center', flexShrink: 1 },
+  embeddedMicLabel: { includeFontPadding: false, fontSize: 13, textAlign: 'center', flexShrink: 1 },
   embeddedStatus: { textAlign: 'center', color: mobileTheme.colors.textSecondary },
   embeddedResult: { gap: 6, padding: 8, borderColor: mobileTheme.colors.border, borderWidth: 1, borderRadius: 10 },
   embeddedError: { position: 'relative', left: 0, right: 0, bottom: 0 },
   quickDock: { width: QUICK_VOICE_LAYOUT.dockWidth, height: QUICK_VOICE_LAYOUT.dockHeight, alignSelf: 'center', position: 'relative', backgroundColor: 'transparent' },
   quickTopControl: { position: 'absolute', top: 0, left: 0, right: 0, height: QUICK_VOICE_LAYOUT.timerSize, alignItems: 'center', justifyContent: 'center' },
-  quickStatusBubble: { maxWidth: '100%', minHeight: QUICK_VOICE_LAYOUT.timerSize, justifyContent: 'center', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: 'rgba(241,245,249,0.94)', shadowColor: '#111827', shadowOpacity: 0.12, shadowRadius: 12, shadowOffset: { width: 0, height: 5 }, elevation: 4 },
-  quickStatusBubbleRecording: { backgroundColor: '#b91c1c' },
-  quickStatusBubbleDone: { backgroundColor: '#eaf4ea' },
-  quickStatusBubbleText: { fontSize: 12, fontWeight: '900', color: '#475569' },
-  quickStatusBubbleTextRecording: { color: '#fff' },
+  quickStatusBubble: { maxWidth: '100%', minHeight: QUICK_VOICE_LAYOUT.timerSize, justifyContent: 'center', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: mobileTheme.colors.surface, shadowColor: '#111827', shadowOpacity: 0.12, shadowRadius: 12, shadowOffset: { width: 0, height: 5 }, elevation: 4 },
+  quickStatusBubbleRecording: { backgroundColor: mobileTheme.colors.recording },
+  quickStatusBubbleDone: { backgroundColor: mobileTheme.colors.successBackground },
+  quickStatusBubbleText: { fontSize: 12, fontWeight: '900', color: mobileTheme.colors.textSecondary },
+  quickStatusBubbleTextRecording: { color: mobileTheme.colors.recordingText },
   quickStatusBubbleTextDone: { color: mobileTheme.colors.success },
-  quickProgress: { position: 'absolute', top: QUICK_VOICE_LAYOUT.timerSize + 4, left: 8, right: 8, textAlign: 'center', fontSize: 11, color: '#475569' },
+  quickProgress: { position: 'absolute', top: QUICK_VOICE_LAYOUT.timerSize + 4, left: 8, right: 8, textAlign: 'center', fontSize: 11, color: mobileTheme.colors.textSecondary },
   quickOrbitalRow: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
   quickPrimaryControl: { position: 'absolute', left: (QUICK_VOICE_LAYOUT.dockWidth - QUICK_VOICE_LAYOUT.micSize) / 2, bottom: 0, width: QUICK_VOICE_LAYOUT.micSize, height: QUICK_VOICE_LAYOUT.micSize, alignItems: 'center', justifyContent: 'center' },
   quickMic: { width: QUICK_VOICE_LAYOUT.micSize, height: QUICK_VOICE_LAYOUT.micSize, borderRadius: QUICK_VOICE_LAYOUT.micSize / 2, alignItems: 'center', justifyContent: 'center', gap: 2, backgroundColor: mobileTheme.colors.primary, borderWidth: 5, borderColor: mobileTheme.colors.surface, shadowColor: mobileTheme.colors.primary, shadowOpacity: 0.28, shadowRadius: 16, shadowOffset: { width: 0, height: 8 }, elevation: 10 },
-  quickMicActive: { backgroundColor: '#b91c1c', shadowColor: '#b91c1c', shadowOpacity: 0.34 },
+  quickMicActive: { backgroundColor: mobileTheme.colors.recording, shadowColor: mobileTheme.colors.recording, shadowOpacity: 0.34 },
   quickMicBusy: { opacity: 0.65 },
-  quickMicIcon: { fontSize: 26, color: '#fff' },
-  quickMicLabel: { fontSize: 13, fontWeight: '900', color: '#fff' },
-  quickMicTimer: { fontSize: 13, fontWeight: '900', color: '#fff', fontVariant: ['tabular-nums'] },
-  quickAuxiliaryAction: { position: 'absolute', bottom: QUICK_VOICE_LAYOUT.sideActionBottom, width: QUICK_VOICE_LAYOUT.sideActionSize, height: QUICK_VOICE_LAYOUT.sideActionSize, borderRadius: QUICK_VOICE_LAYOUT.sideActionSize / 2, alignItems: 'center', justifyContent: 'center', gap: 1, borderWidth: 1, borderColor: mobileTheme.colors.border, backgroundColor: 'rgba(255,255,255,0.96)', shadowColor: '#111827', shadowOpacity: 0.16, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, elevation: 6 },
+  quickMicIcon: { fontSize: 26, color: mobileTheme.colors.primaryText },
+  quickMicLabel: { fontSize: 13, fontWeight: '900', color: mobileTheme.colors.primaryText },
+  quickMicTimer: { fontSize: 13, fontWeight: '900', color: mobileTheme.colors.primaryText, fontVariant: ['tabular-nums'] },
+  quickAuxiliaryAction: { position: 'absolute', bottom: QUICK_VOICE_LAYOUT.sideActionBottom, width: QUICK_VOICE_LAYOUT.sideActionSize, height: QUICK_VOICE_LAYOUT.sideActionSize, borderRadius: QUICK_VOICE_LAYOUT.sideActionSize / 2, alignItems: 'center', justifyContent: 'center', gap: 1, borderWidth: 1, borderColor: mobileTheme.colors.border, backgroundColor: mobileTheme.colors.surface, shadowColor: '#111827', shadowOpacity: 0.16, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, elevation: 6 },
   quickAuxiliaryActionLeft: { left: 0 },
   quickSideActionDisabled: { opacity: 0.4 },
-  quickAuxiliaryStatus: { position: 'absolute', bottom: QUICK_VOICE_LAYOUT.sideActionBottom, width: QUICK_VOICE_LAYOUT.sideActionSize, height: QUICK_VOICE_LAYOUT.sideActionSize, borderRadius: QUICK_VOICE_LAYOUT.sideActionSize / 2, alignItems: 'center', justifyContent: 'center', gap: 1, borderWidth: 1, borderColor: mobileTheme.colors.border, backgroundColor: 'rgba(248,250,252,0.96)' },
+  quickAuxiliaryStatus: { position: 'absolute', bottom: QUICK_VOICE_LAYOUT.sideActionBottom, width: QUICK_VOICE_LAYOUT.sideActionSize, height: QUICK_VOICE_LAYOUT.sideActionSize, borderRadius: QUICK_VOICE_LAYOUT.sideActionSize / 2, alignItems: 'center', justifyContent: 'center', gap: 1, borderWidth: 1, borderColor: mobileTheme.colors.border, backgroundColor: mobileTheme.colors.surface },
   quickAuxiliaryStatusRight: { right: 0 },
   quickSideIcon: { fontSize: 18 },
-  quickCancelIcon: { color: '#b91c1c', fontWeight: '900' },
-  quickCancelLabel: { color: '#b91c1c' },
-  quickStatusIcon: { fontSize: 16, fontWeight: '900', color: '#245c2a' },
-  quickSideLabel: { fontSize: 10, fontWeight: '800', color: '#374151' },
+  quickCancelIcon: { color: mobileTheme.colors.danger, fontWeight: '900' },
+  quickCancelLabel: { color: mobileTheme.colors.danger },
+  quickStatusIcon: { fontSize: 16, fontWeight: '900', color: mobileTheme.colors.success },
+  quickSideLabel: { fontSize: 10, fontWeight: '800', color: mobileTheme.colors.textSecondary },
   quickHint: { display: 'none' },
   quickGuidance: { position: 'absolute', top: QUICK_VOICE_LAYOUT.timerSize + 5, left: 8, right: 8, textAlign: 'center', fontSize: 12, fontWeight: '700', color: mobileTheme.colors.textSecondary, lineHeight: 18 },
-  quickResult: { position: 'absolute', left: 0, right: 0, bottom: QUICK_VOICE_LAYOUT.dockHeight + 10, gap: 6, padding: 12, borderRadius: 14, borderWidth: 1, borderColor: mobileTheme.colors.border, backgroundColor: 'rgba(255,255,255,0.98)', shadowColor: '#111827', shadowOpacity: 0.16, shadowRadius: 16, shadowOffset: { width: 0, height: 8 }, elevation: 8 },
+  quickResult: { position: 'absolute', left: 0, right: 0, bottom: QUICK_VOICE_LAYOUT.dockHeight + 10, gap: 6, padding: 12, borderRadius: 14, borderWidth: 1, borderColor: mobileTheme.colors.border, backgroundColor: mobileTheme.colors.surface, shadowColor: '#111827', shadowOpacity: 0.16, shadowRadius: 16, shadowOffset: { width: 0, height: 8 }, elevation: 8 },
   quickResultTitle: { textAlign: 'center', fontSize: 12, fontWeight: '800', color: mobileTheme.colors.success },
   card: { backgroundColor: mobileTheme.colors.surface, borderRadius: mobileTheme.radius.card, padding: mobileTheme.spacing.card, gap: 14 },
   sectionTitle: { fontSize: 18, fontWeight: '700', color: mobileTheme.colors.text },
   body: { fontSize: 14, color: mobileTheme.colors.textSecondary, lineHeight: 20 },
   statusRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 12 },
-  timer: { fontSize: 30, fontWeight: '800', color: '#17191d', fontVariant: ['tabular-nums'] },
-  status: { fontSize: 14, fontWeight: '700', color: '#4b515c' },
+  timer: { fontSize: 30, fontWeight: '800', color: mobileTheme.colors.text, fontVariant: ['tabular-nums'] },
+  status: { fontSize: 14, fontWeight: '700', color: mobileTheme.colors.textSecondary },
   notice: { fontSize: 12, color: mobileTheme.colors.textMuted, lineHeight: 18 },
-  errorText: { position: 'absolute', left: 6, right: 6, bottom: QUICK_VOICE_LAYOUT.dockHeight + 8, padding: 10, borderRadius: 12, backgroundColor: '#fff1f2', color: mobileTheme.colors.danger, lineHeight: 18, fontSize: 12 },
-  result: { borderWidth: 1, borderColor: '#e0e3e8', borderRadius: 12, padding: 14, gap: 8 },
-  resultTitle: { fontSize: 15, fontWeight: '700', color: '#17191d' },
+  errorText: { position: 'absolute', left: 6, right: 6, bottom: QUICK_VOICE_LAYOUT.dockHeight + 8, padding: 10, borderRadius: 12, backgroundColor: mobileTheme.colors.dangerBackground, color: mobileTheme.colors.danger, lineHeight: 18, fontSize: 12 },
+  result: { borderWidth: 1, borderColor: mobileTheme.colors.borderSubtle, borderRadius: 12, padding: 14, gap: 8 },
+  resultTitle: { fontSize: 15, fontWeight: '700', color: mobileTheme.colors.text },
   meta: { fontSize: 11, color: mobileTheme.colors.textMuted, lineHeight: 16 },
   scheduleSuccess: { fontSize: 13, fontWeight: '800', color: mobileTheme.colors.link, lineHeight: 19, textAlign: 'center' },
   scheduleNeutral: { fontSize: 12, color: mobileTheme.colors.textMuted, lineHeight: 18, textAlign: 'center' },
-  transcript: { fontSize: 14, color: '#30343b', lineHeight: 20 },
-  transcriptInput: { minHeight: 90, maxHeight: 150, borderWidth: 1, borderColor: '#cfd5dd', borderRadius: 10, padding: 10, fontSize: 14, color: '#30343b' },
-});
+  transcript: { fontSize: 14, color: mobileTheme.colors.text, lineHeight: 20 },
+  transcriptInput: { minHeight: 90, maxHeight: 150, borderWidth: 1, borderColor: mobileTheme.colors.border, borderRadius: 10, padding: 10, fontSize: 14, color: mobileTheme.colors.text },
+}));

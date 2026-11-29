@@ -1,14 +1,18 @@
-import { recordRowStyles } from '@/src/ui/record-row-styles';
+import { ThemedText as Text, ThemedTextInput as TextInput } from '@/src/ui/themed-controls';
+import { createThemedStyles } from '@/src/ui/theme';
+import { useThemeStyles } from '@/src/ui/appearance-provider';
+import { recordRowStyles as recordRowThemes } from '@/src/ui/record-row-styles';
 import { useCallback,useEffect,useRef,useState } from 'react';
-import { Alert,AppState,Pressable,StyleSheet,Text,TextInput,View } from 'react-native';
+import { Alert, AppState, Pressable, StyleSheet, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
 import type { PlatformSupabaseClient } from '@/src/platform/supabase';
-import { mobileTheme } from '@/src/ui/theme';
+
 import { seoulDate,shiftDay } from '../home/home-calendar-model';
 import { habitDue,habitProgress,validateHabit,weekStart,type Habit,type HabitCheck,type HabitDraft } from './habit-model';
 import { loadHabits,mutateHabit,type HabitCommand } from './habit-store';
 const labels={daily:'매일',weekdays:'지정 요일','weekly-target':'주 N회'} as const;
 export function HabitsScreen({client}:{client:PlatformSupabaseClient}) {
+  const s = useThemeStyles(themedStyles);
  const [habits,setHabits]=useState<Habit[]>([]),[checks,setChecks]=useState<HabitCheck[]>([]),[error,setError]=useState(''),[busy,setBusy]=useState(false),[loaded,setLoaded]=useState(false);
  const [editing,setEditing]=useState<{id:string;draft:HabitDraft;version:number}|null>(null);
  const [clock,setClock]=useState(Date.now()),[notice,setNotice]=useState('');
@@ -52,5 +56,9 @@ export function HabitsScreen({client}:{client:PlatformSupabaseClient}) {
   </>}
  </View>;
 }
-const c=mobileTheme.colors;
-const s=StyleSheet.create({root:{gap:12},card:{backgroundColor:c.surface,borderWidth:1,borderColor:c.border,borderRadius:mobileTheme.radius.card,padding:mobileTheme.spacing.card,gap:10},row:{flexDirection:'row',flexWrap:'wrap',gap:8},title:recordRowStyles.taskTitle,meta:recordRowStyles.taskMeta,nameButton:{minHeight:48,justifyContent:'center',gap:4},button:{minHeight:48,paddingHorizontal:12,borderRadius:mobileTheme.radius.control,borderWidth:1,borderColor:c.border,justifyContent:'center'},buttonText:{fontSize:15,color:c.text},selected:{backgroundColor:c.todayBackground,borderColor:c.todayBorder},disabled:{opacity:0.5},input:{minHeight:48,paddingHorizontal:12,fontSize:16,color:c.text,borderWidth:1,borderColor:c.border,borderRadius:mobileTheme.radius.control},error:{fontSize:14,color:c.danger}});
+
+const themedStyles = createThemedStyles(mobileTheme => {
+  const c=mobileTheme.colors;
+  const recordRowStyles = recordRowThemes[mobileTheme.mode];
+  return StyleSheet.create({root:{gap:12},card:{backgroundColor:c.surface,borderWidth:1,borderColor:c.border,borderRadius:mobileTheme.radius.card,padding:mobileTheme.spacing.card,gap:10},row:{flexDirection:'row',flexWrap:'wrap',gap:8},title:recordRowStyles.taskTitle,meta:recordRowStyles.taskMeta,nameButton:{minHeight:48,justifyContent:'center',gap:4},button:{minHeight:48,paddingHorizontal:12,borderRadius:mobileTheme.radius.control,borderWidth:1,borderColor:c.border,justifyContent:'center'},buttonText:{fontSize:15,color:c.text},selected:{backgroundColor:c.todayBackground,borderColor:c.todayBorder},disabled:{opacity:0.5},input:{minHeight:48,paddingHorizontal:12,fontSize:16,color:c.text,borderWidth:1,borderColor:c.border,borderRadius:mobileTheme.radius.control},error:{fontSize:14,color:c.danger}});
+});

@@ -1,3 +1,4 @@
+import { mobileUiMock } from './helpers/mobile-ui-mock.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -13,7 +14,7 @@ function compile(path, scope) {
  const source = readFileSync(path,'utf8');
  const js = ts.transpileModule(source, {compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React}}).outputText;
  const exports = {};
- new Function('require','exports','React',js)(name => scope[name] || {}, exports, scope.React);
+ new Function('require','exports','React',js)(name => mobileUiMock(name,scope['react-native']) ?? scope[name] ?? {}, exports, scope.React);
  return exports;
 }
 test('stable linkage batches 101 records in three reads, rejects truncated and cross-account results', async () => {

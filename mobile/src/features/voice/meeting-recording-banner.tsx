@@ -1,7 +1,10 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ThemedText as Text } from '@/src/ui/themed-controls';
+import { createThemedStyles } from '@/src/ui/theme';
+import { useThemeStyles } from '@/src/ui/appearance-provider';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { useMeetingRecordingSession } from './meeting-recording-provider';
-import { mobileTheme } from '@/src/ui/theme';
+
 
 function formatDuration(durationMs: number) {
   const totalSeconds = Math.max(0, Math.floor(durationMs / 1000));
@@ -9,6 +12,7 @@ function formatDuration(durationMs: number) {
 }
 
 export function MeetingRecordingBanner({ onOpen }: { onOpen: () => void }) {
+  const styles = useThemeStyles(themedStyles);
   const meeting = useMeetingRecordingSession();
   if (!meeting.active) return null;
 
@@ -29,7 +33,7 @@ export function MeetingRecordingBanner({ onOpen }: { onOpen: () => void }) {
   </Pressable>;
 }
 
-const styles = StyleSheet.create({
+const themedStyles = createThemedStyles(mobileTheme => StyleSheet.create({
   root: {
     minHeight: 70,
     flexDirection: 'row',
@@ -38,12 +42,12 @@ const styles = StyleSheet.create({
     padding: 13,
     borderRadius: mobileTheme.radius.control,
     borderWidth: 1,
-    borderColor: '#e0b4b4',
-    backgroundColor: '#fff2f2',
+    borderColor: mobileTheme.colors.dangerBorder,
+    backgroundColor: mobileTheme.colors.dangerBackground,
   },
   rootPaused: {
-    borderColor: '#e4cf9d',
-    backgroundColor: '#fff9e8',
+    borderColor: mobileTheme.colors.todayBorder,
+    backgroundColor: mobileTheme.colors.todayBackground,
   },
   indicator: {
     width: 34,
@@ -62,4 +66,4 @@ const styles = StyleSheet.create({
   title: { fontSize: 14, fontWeight: '900', color: mobileTheme.colors.text },
   meta: { fontSize: 11, lineHeight: 16, color: mobileTheme.colors.textSecondary },
   action: { fontSize: 12, fontWeight: '800', color: mobileTheme.colors.link },
-});
+}));

@@ -30,7 +30,7 @@ test('recording cancellation still disables audio mode and discards chunks if st
 
 test('the Work input strip shows named actions and leaves the recorder in place while canceling', async () => {
   const { QUICK_VOICE_LAYOUT } = await import('../mobile/src/features/voice/quick-voice-layout.ts');
-  const { mobileTheme, homePalette, captureBlue, homeControl } = await import('../mobile/src/ui/theme.ts');
+  const { mobileThemeForMode, homePalette, captureBlue, homeControl } = await import('../mobile/src/ui/theme.ts');  const mobileTheme = mobileThemeForMode('light');
   const calls = [];
   const guard = { current: false };
   const h = nativeComponentHarness('mobile/src/features/voice/voice-recorder-card.tsx', 'VoiceRecorderCard', {
@@ -73,4 +73,46 @@ test('the Work input strip shows named actions and leaves the recorder in place 
   } finally {
     h.close();
   }
+});
+
+test('all three dock controls center wrapped content within the same usable height', async () => {
+  const { QUICK_VOICE_LAYOUT } = await import('../mobile/src/features/voice/quick-voice-layout.ts');
+  const gallery = nativeComponentHarness('mobile/src/features/capture/capture-import-button.tsx', 'CaptureImportButton', {
+    'expo-router': { useRouter: () => ({}) },
+    '@/src/providers/platform-provider': { usePlatform: () => ({ session: { user: { id: 'fixture' } } }) },
+    './capture-gallery': {},
+    '@/src/ui/line-icon': { LineIcon: 'LineIcon' },
+  });
+  const dock = nativeComponentHarness('mobile/src/features/voice/voice-recorder-card.tsx', 'VoiceRecorderCard', {
+    '@/src/features/voice/quick-voice-draft': {},
+    '@/src/features/voice/quick-voice-flow': { quickVoiceNeedsAttention },
+    '@/src/features/voice/meeting-recording-library': {},
+    '@/src/features/voice/meeting-recording-provider': { useMeetingRecordingSession: () => ({ active: false }) },
+    '@/src/features/voice/quick-voice-pcm': { useQuickVoicePcmCapture: () => ({}) },
+    '@/src/features/voice/transcription-provider': {},
+    '@/src/features/voice/speech-recognition-session': {},
+    '@/src/platform/secure-storage': {},
+    '@/src/ui/line-icon': { LineIcon: 'LineIcon' },
+    '@/src/features/voice/quick-voice-debug': { reportQuickVoiceDebug() {} },
+    '@/src/features/voice/quick-voice-layout': { QUICK_VOICE_LAYOUT },
+  });
+  const tree = dock.render({
+    embedded: true, onOpenWorklogInput() {},
+    renderPhotoAction: disabled => gallery.render({ compact: true, label: '사진 가져오기', disabled }),
+  });
+  const all = nativeNodes(tree);
+  const labels = ['업무 직접 입력 열기', '음성 기록 시작', '사진 · 캡처 가져오기'];
+  const buttons = labels.map(label => all.find(node => node.props?.accessibilityLabel === label));
+  const styles = buttons.map(button => Object.assign({}, ...[button.props.style].flat().filter(Boolean)));
+  assert.ok(styles[0].minHeight >= 48);
+  for (const style of styles) {
+    assert.equal(style.minHeight, styles[0].minHeight);
+    assert.equal(style.alignItems, 'center');
+    assert.equal(style.alignContent, 'center');
+    assert.equal(style.justifyContent, 'center');
+    assert.equal(style.flexWrap, 'wrap');
+    assert.equal(style.height, undefined);
+  }
+  dock.close();
+  gallery.close();
 });

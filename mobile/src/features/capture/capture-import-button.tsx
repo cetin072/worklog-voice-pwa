@@ -1,12 +1,18 @@
+import { ThemedText as Text } from '@/src/ui/themed-controls';
+import { type HomePalette, createThemedStyles, quickCaptureControl } from '@/src/ui/theme';
+import { useThemeStyles, useMobileTheme } from '@/src/ui/appearance-provider';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { usePlatform } from '@/src/providers/platform-provider';
 import { importCaptureFromGallery } from './capture-gallery';
 import { LineIcon } from '@/src/ui/line-icon';
-import { homePalette, type HomePalette } from '@/src/ui/theme';
 
-export function CaptureImportButton({ compact = false, disabled = false, label, palette = homePalette(false) }: { compact?: boolean; disabled?: boolean; label?: string; palette?: HomePalette }) {
+
+export function CaptureImportButton({ compact = false, disabled = false, label, palette: paletteOverride }: { compact?: boolean; disabled?: boolean; label?: string; palette?: HomePalette }) {
+  const styles = useThemeStyles(themedStyles);
+  const mobileTheme = useMobileTheme();
+  const palette = paletteOverride ?? mobileTheme.palette;
   const { session } = usePlatform(); const router = useRouter();
   const owner = session?.user.id || null;
   const account = useRef(owner); account.current = owner;
@@ -31,4 +37,4 @@ export function CaptureImportButton({ compact = false, disabled = false, label, 
     <Text style={styles.title}>{busy ? '이미지 가져오는 중…' : '🖼️ 사진 가져오기'}</Text><Text style={styles.help}>카톡 캡처·사진 속 내용을 업무로 등록해요</Text>
   </Pressable><Text style={styles.help}>갤러리·카톡에서도 사진 → 공유 → 업무수첩으로 보낼 수 있어요.</Text>{error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text> : null}</View>;
 }
-const styles = StyleSheet.create({ group: { gap: 8 }, button: { minHeight: 64, padding: 16, borderRadius: 16, backgroundColor: '#dcebf3', gap: 4 }, title: { fontSize: 18, fontWeight: '700', color: '#103244' }, help: { fontSize: 14, color: '#334155' }, error: { color: '#b91c1c', fontSize: 15 }, homeButton: { width: '100%', minHeight: 48, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 2 }, homeLabel: { fontSize: 13, fontWeight: '700', textAlign: 'center', flexShrink: 1 }, quickButton: { width: '100%', height: '100%', minHeight: 44, alignItems: 'center', justifyContent: 'center', gap: 1 }, quickIcon: { fontSize: 18 }, quickLabel: { fontSize: 10, fontWeight: '800', color: '#374151' }, disabled: { opacity: 0.4 } });
+const themedStyles = createThemedStyles(mobileTheme => StyleSheet.create({ group: { gap: 8 }, button: { minHeight: 64, padding: 16, borderRadius: 16, backgroundColor: mobileTheme.colors.selectionBackground, gap: 4 }, title: { fontSize: 18, fontWeight: '700', color: mobileTheme.colors.text }, help: { fontSize: 14, color: mobileTheme.colors.textSecondary }, error: { color: mobileTheme.colors.danger, fontSize: 15 }, homeButton: { ...quickCaptureControl, flexGrow: 1, alignSelf: 'stretch' }, homeLabel: { includeFontPadding: false, fontSize: 13, fontWeight: '700', textAlign: 'center', flexShrink: 1 }, quickButton: { width: '100%', height: '100%', minHeight: mobileTheme.size.touchTarget, alignItems: 'center', justifyContent: 'center', gap: 1 }, quickIcon: { fontSize: 18 }, quickLabel: { fontSize: 10, fontWeight: '800', color: mobileTheme.colors.textSecondary }, disabled: { opacity: 0.4 } }));

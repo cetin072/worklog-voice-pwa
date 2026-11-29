@@ -1,5 +1,8 @@
+import { ThemedText as Text } from '@/src/ui/themed-controls';
+import { createThemedStyles } from '@/src/ui/theme';
+import { useThemeStyles } from '@/src/ui/appearance-provider';
 import React, { useEffect, useRef, useState } from 'react';
-import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { usePlatform } from '../../providers/platform-provider';
 import { reminderSessionEpoch } from '../schedule/schedule-reminder-snapshot';
 import { useCalendarConnection } from './use-calendar-connection';
@@ -11,6 +14,7 @@ import { readCalendarEntry } from './calendar-record-source';
 export function CalendarExportPreview({ scheduleId: directScheduleId, recordId, title, onOpenSettings, compact = false }: {
   compact?: boolean; scheduleId?: string; recordId?: string; title: string; startsAt?: string; allDay?: boolean; dateKey?: string; onOpenSettings?: () => void;
 }) {
+  const styles = useThemeStyles(themedStyles);
   const scheduleId = directScheduleId;
   const target = { recordId, scheduleId };
   const platform = usePlatform();
@@ -101,18 +105,17 @@ export function CalendarExportPreview({ scheduleId: directScheduleId, recordId, 
     </Modal>
   </>;
 }
-const styles = StyleSheet.create({
-  button: { minHeight: 48, justifyContent: 'center', paddingVertical: 10 }, link: { color: '#1d4ed8', fontSize: 15 },
-  shortcut: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 44, paddingHorizontal: 8, maxWidth: '100%', borderWidth: 1, borderColor: '#cbd5e1', backgroundColor: '#f8fafc', borderRadius: 12 },
+const themedStyles = createThemedStyles(mobileTheme => StyleSheet.create({
+  button: { minHeight: 48, justifyContent: 'center', paddingVertical: 10 }, link: { color: mobileTheme.colors.link, fontSize: 15 },
+  shortcut: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: mobileTheme.size.touchTarget, paddingHorizontal: 8, maxWidth: '100%', borderWidth: 1, borderColor: mobileTheme.colors.border, backgroundColor: mobileTheme.colors.neutralBackground, borderRadius: 12 },
   compact: { width: 44, paddingHorizontal: 0, justifyContent: 'center' },
-  googleIcon: { width: 14, height: 14 }, shortcutText: { fontSize: 12, flexShrink: 1, fontWeight: '600', color: '#334155' },
-  durationRow: { flexDirection: 'row', gap: 10 }, duration: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 16, borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 10 },
-  validation: { color: '#b45309', fontSize: 15, lineHeight: 23 }, hint: { color: '#64748b', fontSize: 13, lineHeight: 21 },
-  primaryButton: { minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: '#1d4ed8' },
-  primaryText: { color: '#fff', fontSize: 16, fontWeight: '700' }, disabled: { backgroundColor: '#cbd5e1' },
-  overlay: { flex: 1, backgroundColor: '#0008', justifyContent: 'center', padding: 16 },
-  card: { backgroundColor: '#fff', borderRadius: 16, maxHeight: '85%' }, content: { padding: 20, gap: 16 },
-  input: { borderWidth: 1, borderColor: '#94a3b8', borderRadius: 8, padding: 12, minHeight: 48, fontSize: 16, color: '#0f172a' },
-  heading: { fontSize: 20, fontWeight: '700', color: '#0f172a' }, text: { fontSize: 16, lineHeight: 25, color: '#334155' },
-});
-
+  googleIcon: { width: 14, height: 14 }, shortcutText: { fontSize: 12, flexShrink: 1, fontWeight: '600', color: mobileTheme.colors.textSecondary },
+  durationRow: { flexDirection: 'row', gap: 10 }, duration: { minHeight: mobileTheme.size.touchTarget, justifyContent: 'center', paddingHorizontal: 16, borderWidth: 1, borderColor: mobileTheme.colors.border, borderRadius: 10 },
+  validation: { color: mobileTheme.colors.warning, fontSize: 15, lineHeight: 23 }, hint: { color: mobileTheme.colors.textMuted, fontSize: 13, lineHeight: 21 },
+  primaryButton: { minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: mobileTheme.colors.primary },
+  primaryText: { color: mobileTheme.colors.primaryText, fontSize: 16, fontWeight: '700' }, disabled: { opacity: 0.5 },
+  overlay: { flex: 1, backgroundColor: mobileTheme.colors.scrim, justifyContent: 'center', padding: 16 },
+  card: { backgroundColor: mobileTheme.colors.surface, borderRadius: 16, maxHeight: '85%' }, content: { padding: 20, gap: 16 },
+  input: { borderWidth: 1, borderColor: mobileTheme.colors.border, borderRadius: 8, padding: 12, minHeight: 48, fontSize: 16, color: mobileTheme.colors.text },
+  heading: { fontSize: 20, fontWeight: '700', color: mobileTheme.colors.text }, text: { fontSize: 16, lineHeight: 25, color: mobileTheme.colors.textSecondary },
+}));

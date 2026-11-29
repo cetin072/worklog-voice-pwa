@@ -1,8 +1,11 @@
+import { ThemedText as Text, ThemedTextInput as TextInput } from '@/src/ui/themed-controls';
+import { createThemedStyles } from '@/src/ui/theme';
+import { useThemeStyles } from '@/src/ui/appearance-provider';
 import { useState, type ReactNode } from 'react';
-import { Keyboard, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Keyboard, Platform, Pressable, StyleSheet, View } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 
-import { mobileTheme } from '@/src/ui/theme';
+
 
 export type ManualWorkInputValue = Readonly<{
   transcript: string;
@@ -55,6 +58,7 @@ function timeLabel(value?: string) {
 }
 
 export function ManualWorkInput({ value, busy, onChange, onSave, children }: Props) {
+  const styles = useThemeStyles(themedStyles);
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showTimePicker, setShowTimePicker] = useState(false);
   const update = (patch: Partial<ManualWorkInputValue>) => onChange({ ...value, ...patch });
@@ -115,7 +119,7 @@ export function ManualWorkInput({ value, busy, onChange, onSave, children }: Pro
   </View>;
 }
 
-const styles = StyleSheet.create({
+const themedStyles = createThemedStyles(mobileTheme => StyleSheet.create({
   root: { gap: 16 },
   field: { gap: 7 },
   label: { fontSize: 13, fontWeight: '800', color: mobileTheme.colors.textSecondary },
@@ -125,12 +129,12 @@ const styles = StyleSheet.create({
   select: { flex: 1, minHeight: mobileTheme.size.input, justifyContent: 'center', borderWidth: 1, borderColor: mobileTheme.colors.border, borderRadius: mobileTheme.radius.control, paddingHorizontal: 14, backgroundColor: mobileTheme.colors.surface },
   selectText: { fontSize: 16, color: mobileTheme.colors.text },
   placeholder: { color: mobileTheme.colors.textMuted },
-  clear: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 },
+  clear: { minHeight: mobileTheme.size.touchTarget, justifyContent: 'center', paddingHorizontal: 8 },
   clearText: { color: mobileTheme.colors.link, fontSize: 12, fontWeight: '800' },
   pickerBox: { borderWidth: 1, borderColor: mobileTheme.colors.border, borderRadius: mobileTheme.radius.control, overflow: 'hidden', backgroundColor: mobileTheme.colors.surface },
-  pickerDone: { minHeight: 42, alignItems: 'center', justifyContent: 'center', borderTopWidth: 1, borderTopColor: mobileTheme.colors.border },
+  pickerDone: { minHeight: mobileTheme.size.touchTarget, alignItems: 'center', justifyContent: 'center', borderTopWidth: 1, borderTopColor: mobileTheme.colors.border },
   pickerDoneText: { color: mobileTheme.colors.link, fontSize: 13, fontWeight: '800' },
   save: { minHeight: 54, alignItems: 'center', justifyContent: 'center', borderRadius: 14, backgroundColor: mobileTheme.colors.primary },
   saveText: { color: mobileTheme.colors.primaryText, fontSize: 16, fontWeight: '900' },
   disabled: { opacity: 0.5 },
-});
+}));

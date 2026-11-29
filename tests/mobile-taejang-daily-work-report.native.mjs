@@ -1,3 +1,4 @@
+import { mobileUiMock } from './helpers/mobile-ui-mock.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire, register } from 'node:module';
@@ -8,7 +9,7 @@ import { loadTaejangMenu } from './helpers/taejang-menu-native.mjs';
 register('./helpers/mobile-ts-loader.mjs', import.meta.url);
 const api = await import('../mobile/src/features/daily-work-report/daily-work-report-api.ts');
 const { seoulDate } = await import('../mobile/src/features/home/home-calendar-model.ts');
-const { mobileTheme } = await import('../mobile/src/ui/theme.ts');
+const { mobileThemeForMode } = await import('../mobile/src/ui/theme.ts');const mobileTheme = mobileThemeForMode('light');
 const { workspaceStyles } = await import('../mobile/src/ui/workspace-styles.ts');
 const requireMobile = createRequire(new URL('../mobile/package.json', import.meta.url));
 const React = requireMobile('react');
@@ -80,7 +81,7 @@ async function mount(transport, options = {}) {
     './daily-work-report-api': { ...api, dailyReportApi: access => api.dailyReportApi(access, transport) },
   };
   const exports = {};
-  new Function('React', 'require', 'exports', code)(React, name => imports[name], exports);
+  new Function('React', 'require', 'exports', code)(React, name => mobileUiMock(name, native, imports[name]) ?? imports[name], exports);
   const client = { auth };
   function TaejangTabHarness() {
     const access = exports.useTaejangDailyReportAccess(client, options.config ?? config, ownerId);

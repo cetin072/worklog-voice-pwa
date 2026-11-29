@@ -1,11 +1,14 @@
+import { ThemedText as Text, ThemedTextInput as TextInput } from '@/src/ui/themed-controls';
+import { createThemedStyles } from '@/src/ui/theme';
+import { useThemeStyles } from '@/src/ui/appearance-provider';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { randomUUID } from 'expo-crypto';
 import { getDocumentAsync } from 'expo-document-picker';
 import { File } from 'expo-file-system';
 import type { PlatformSupabaseClient } from '@/src/platform/supabase';
-import { mobileTheme } from '@/src/ui/theme';
+
 import { folderPath, type FolderRecord, type WorkFolder, type WorkOverview, type WorkScope } from './work-folders-store';
 import { documentSections } from './work-document-markdown';
 import { DOCUMENT_MAX_BYTES, DOCUMENT_PAGE_SIZE, listDocuments, listWorkMemos, readDocument, saveDocument, setDocumentDeleted, type DocumentSummary, type MemoSummary, type WorkDocument } from './work-documents-store';
@@ -33,6 +36,7 @@ const emptyPage: Page = { rows: [], more: false, offset: 0 };
 function Action({ label, onPress, disabled = false, accessibilityLabel, danger = false }: {
   label: string; onPress: () => void; disabled?: boolean; accessibilityLabel?: string; danger?: boolean;
 }) {
+  const styles = useThemeStyles(themedStyles);
   return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} onPress={onPress} disabled={disabled}
     style={[styles.action, disabled && styles.disabled]}>
     <Text style={[styles.link, danger && styles.danger]}>{label}</Text>
@@ -41,6 +45,7 @@ function Action({ label, onPress, disabled = false, accessibilityLabel, danger =
 
 export function WorkDocuments({ client, owner, scope, folders, revision, notes, busy: parentBusy,
   onEditNote, onMoveNote, onDeleteNote, onConvertNote, onReminderNote, onAddDocumentTask }: Props) {
+  const styles = useThemeStyles(themedStyles);
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(emptyPage);
@@ -417,7 +422,7 @@ function message(error: unknown) {
   return error instanceof Error ? error.message : '문서를 처리하지 못했습니다.';
 }
 
-const styles = StyleSheet.create({
+const themedStyles = createThemedStyles(mobileTheme => StyleSheet.create({
   list: { gap: 8, paddingVertical: 8 },
   row: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
   sectionHead: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8 },
@@ -429,7 +434,7 @@ const styles = StyleSheet.create({
   disabled: { opacity: 0.5 },
   item: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: mobileTheme.colors.border, paddingVertical: 8 },
   itemLink: { flex: 1, minWidth: 0, minHeight: 48, gap: 3, justifyContent: 'center' },
-  menuOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)', justifyContent: 'center', padding: 22 },
+  menuOverlay: { flex: 1, backgroundColor: mobileTheme.colors.scrim, justifyContent: 'center', padding: 22 },
   menuDialog: { width: '100%', maxWidth: 460, alignSelf: 'center', padding: 16, borderRadius: 12, backgroundColor: mobileTheme.colors.surface },
   undoRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, paddingHorizontal: 10, borderRadius: 10, backgroundColor: mobileTheme.colors.upcomingBackground },
   undoMessage: { flex: 1, minWidth: 90, color: mobileTheme.colors.text },
@@ -442,7 +447,7 @@ const styles = StyleSheet.create({
   toolbarTitle: { flexGrow: 1, flexShrink: 1 },
   pageNotice: { padding: 16 },
   content: { padding: 16, gap: 14, paddingBottom: 40 },
-  input: { borderWidth: 1, borderColor: mobileTheme.colors.border, borderRadius: 10, padding: 10, color: mobileTheme.colors.text, minHeight: 44 },
+  input: { borderWidth: 1, borderColor: mobileTheme.colors.border, borderRadius: 10, padding: 10, color: mobileTheme.colors.text, minHeight: mobileTheme.size.touchTarget },
   search: { flex: 1, minWidth: 110 },
   editor: { minHeight: 280, fontSize: 16, lineHeight: 24 },
   folderChoices: { borderWidth: 1, borderColor: mobileTheme.colors.border, borderRadius: 10 },
@@ -450,4 +455,4 @@ const styles = StyleSheet.create({
   documentTitle: { fontSize: 26, fontWeight: '800', color: mobileTheme.colors.text },
   sectionTitle: { fontSize: 20, fontWeight: '700', color: mobileTheme.colors.text },
   body: { color: mobileTheme.colors.text, fontSize: 16, lineHeight: 25, marginTop: 4 },
-});
+}));

@@ -14,7 +14,7 @@ test('Voice UX mirrors the strongest web recording affordances', () => {
   assert.match(quickVoiceLayout, /micSize: 80/);
   assert.doesNotMatch(voice, /marginTop: -28/);
   assert.match(voice, /accessibilityLabel="녹음 취소"/);
-  assert.match(voice, /backgroundColor: '#b91c1c'/);
+  assert.match(voice, /backgroundColor: mobileTheme\.colors\.recording/);
   assert.match(voice, /● 녹음 중 ·/);
   assert.match(voice, /recordingElapsedMs/);
   assert.match(voice, /quickMicTimer/);

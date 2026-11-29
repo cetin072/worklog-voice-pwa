@@ -1,3 +1,4 @@
+import { mobileUiMock } from './helpers/mobile-ui-mock.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -7,7 +8,7 @@ test('native end selector requires an explicit selection, preserves timezone and
   let slots=[],cursor=0;const changes=[];
   const React={createElement:(type,props,...children)=>({type,props:{...props,children}}),useState:init=>{const i=cursor++;if(!(i in slots))slots[i]=init;return[slots[i],v=>slots[i]=v];}};React.default=React;
   const exp={};const compiled=ts.transpileModule(readFileSync('mobile/src/features/calendar/calendar-end-picker.tsx','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React}}).outputText;
-  new Function('require','exports',compiled)(name=>name==='react'?React:name==='react-native'?{Platform:{OS:'android'},Pressable:'Pressable',Text:'Text',View:'View'}:{__esModule:true,default:'DateTimePicker'},exp);
+  new Function('require','exports',compiled)(name=>mobileUiMock(name)??(name==='react'?React:name==='react-native'?{Platform:{OS:'android'},Pressable:'Pressable',Text:'Text',View:'View'}:{__esModule:true,default:'DateTimePicker'}),exp);
   let source={start:'2026-11-02T01:00:00Z',end:'',allDay:false,timeZone:'Asia/Seoul'};
   const render=()=>{cursor=0;return exp.CalendarEndPicker({source,value:'',disabled:false,onChange:v=>changes.push(v)});};
   const all=n=>!n||typeof n!=='object'?[]:Array.isArray(n)?n.flatMap(all):[n,...all(n.props.children)];

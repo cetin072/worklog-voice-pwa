@@ -1,17 +1,20 @@
+import { ThemedText as Text } from '@/src/ui/themed-controls';
+import { createThemedStyles } from '@/src/ui/theme';
+import { useThemeStyles, useMobileTheme } from '@/src/ui/appearance-provider';
 import { useEffect, useRef, useState } from 'react';
 import { openURL } from 'expo-linking';
-import { Alert, AppState, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, AppState, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { PublicPlatformConfig } from '../../platform/config';
 import type { PlatformSupabaseClient } from '../../platform/supabase';
-import { mobileTheme } from '../../ui/theme';
-import { workspaceStyles } from '../../ui/workspace-styles';
+
+import { workspaceStyles as workspaceThemes } from '../../ui/workspace-styles';
 import { TaejangMenuTile, taejangMenuTitles } from '../../ui/taejang-menu';
 import { seoulDate } from '../home/home-calendar-model';
 import { strategyReportLinkParts } from './strategy-report-links';
 import { canUseStrategyReportSource, loadStrategyReportMonth, StrategyReportDenied, type StrategyReport } from './strategy-report-api';
 
-const reportStyles = StyleSheet.create({
+const themedStyles = createThemedStyles(mobileTheme => StyleSheet.create({
   screen: { flex: 1, backgroundColor: mobileTheme.colors.background },
   header: {
     paddingHorizontal: mobileTheme.spacing.page, minHeight: mobileTheme.size.touchTarget,
@@ -19,15 +22,16 @@ const reportStyles = StyleSheet.create({
   },
   content: { padding: mobileTheme.spacing.section, gap: mobileTheme.spacing.control },
   controls: { flexDirection: 'row', flexWrap: 'wrap', gap: mobileTheme.spacing.compact },
-  body: { color: '#172b34', fontSize: 15, lineHeight: 24 },
+  body: { color: mobileTheme.colors.text, fontSize: 15, lineHeight: 24 },
   link: { color: mobileTheme.colors.link, textDecorationLine: 'underline' },
-  section: { color: '#172b34', backgroundColor: '#edf2f8', fontSize: 17, fontWeight: '700' },
-  number: { color: '#ffffff', backgroundColor: '#1f3a5f' },
-  subject: { color: '#172b34', fontWeight: '700' },
-  field: { color: '#526575', fontWeight: '700' },
-});
+  section: { color: mobileTheme.colors.text, backgroundColor: mobileTheme.colors.neutralBackground, fontSize: 17, fontWeight: '700' },
+  number: { color: mobileTheme.colors.primaryText, backgroundColor: mobileTheme.colors.primary },
+  subject: { color: mobileTheme.colors.text, fontWeight: '700' },
+  field: { color: mobileTheme.colors.textMuted, fontWeight: '700' },
+}));
 
 function linkedText(value: string) {
+  const reportStyles = useThemeStyles(themedStyles);
   return strategyReportLinkParts(value).map(({ text, url }, index) => url
     ? <Text key={index} accessibilityRole="link" style={reportStyles.link}
       onPress={() => void openURL(url).catch(() => Alert.alert('링크를 열 수 없습니다', '주소를 확인한 뒤 다시 시도해 주세요.'))}>
@@ -37,6 +41,7 @@ function linkedText(value: string) {
 }
 
 function StrategyReportBody({ content }: { content: string }) {
+  const reportStyles = useThemeStyles(themedStyles);
   if (!content.startsWith('1. 핵심 요약')) return <Text selectable style={reportStyles.body}>{linkedText(content)}</Text>;
   const lines = content.split('\n');
   return <Text selectable style={reportStyles.body}>
@@ -147,6 +152,9 @@ export function useTaejangStrategyReportAccess(
 }
 
 export function TaejangStrategyReports({ access }: { access: ReturnType<typeof useTaejangStrategyReportAccess> }) {
+  const reportStyles = useThemeStyles(themedStyles);
+  const workspaceStyles = useThemeStyles(workspaceThemes);
+  const mobileTheme = useMobileTheme();
   const insets = useSafeAreaInsets();
   const [open, setOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);

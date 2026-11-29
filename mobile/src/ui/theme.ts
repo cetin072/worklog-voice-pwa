@@ -1,51 +1,8 @@
-/**
- * Product tokens shared by the native Home, voice dock, and schedule settings.
- * Values intentionally preserve the current 업무수첩 visual language instead of
- * creating a separate mobile palette.
- */
-export const mobileTheme = {
-  colors: {
-    background: '#f4f5f7',
-    surface: '#ffffff',
-    text: '#17191d',
-    textSecondary: '#4b515c',
-    textMuted: '#596273',
-    border: '#d7dae0',
-    borderSubtle: '#eceef1',
-    primary: '#111827',
-    primaryText: '#ffffff',
-    link: '#275daf',
-    selectionBackground: '#dbeafe',
-    danger: '#b42318',
-    success: '#245c2a',
-    warning: '#9a6700',
-    overdueBackground: '#fff7ed',
-    overdueBorder: '#fed7aa',
-    todayBackground: '#fffbeb',
-    todayBorder: '#fde68a',
-    upcomingBackground: '#eff6ff',
-    upcomingBorder: '#bfdbfe',
-    neutralBackground: '#f9fafb',
-    neutralBorder: '#d1d5db',
-  },
-  radius: {
-    card: 20,
-    control: 12,
-    compact: 10,
-    pill: 999,
-  },
-  spacing: {
-    page: 20,
-    card: 20,
-    section: 16,
-    control: 12,
-    compact: 8,
-  },
-  size: {
-    touchTarget: 46,
-    input: 48,
-  },
-} as const;
+/** The original Home palettes are the source for all mobile screens. */
+export type AppearanceMode = 'dark' | 'light';
+export const defaultAppearanceMode: AppearanceMode = 'dark';
+export const captureBlue = '#2454d6';
+export const homeControl = 48;
 
 const homeLight = {
   background: '#f6f5f1',
@@ -86,5 +43,67 @@ export function homePalette(dark: boolean): HomePalette {
   return dark ? homeDark : homeLight;
 }
 
-export const captureBlue = '#2454d6';
-export const homeControl = 48;
+const layout = {
+  radius: { card: 14, control: 12, compact: 10, pill: 999 },
+  spacing: { page: 16, card: 16, section: 16, control: 12, compact: 8 },
+  size: { touchTarget: homeControl, input: homeControl },
+} as const;
+
+function makeTheme(mode: AppearanceMode) {
+  const dark = mode === 'dark';
+  const palette = homePalette(dark);
+  return {
+    ...layout,
+    mode,
+    palette,
+    colors: {
+      background: palette.background,
+      surface: palette.surface,
+      text: palette.text,
+      textSecondary: palette.muted,
+      textMuted: palette.muted,
+      border: palette.line,
+      borderSubtle: dark ? '#2a384c' : '#e5e9f0',
+      primary: captureBlue,
+      primaryText: '#ffffff',
+      link: palette.accent,
+      selectionBackground: palette.selected,
+      danger: dark ? '#ffada5' : '#a32122',
+      dangerBackground: dark ? '#3c222b' : '#fff1f1',
+      dangerBorder: dark ? '#805157' : '#ebafb0',
+      success: dark ? '#92dfac' : '#246133',
+      successBackground: dark ? '#1b362c' : '#eff8f0',
+      successBorder: dark ? '#3e6a53' : '#b7dbc1',
+      warning: dark ? palette.late : '#855114',
+      overdueBackground: dark ? '#382b21' : '#fff5e9',
+      overdueBorder: dark ? '#72573e' : '#f0caa6',
+      todayBackground: dark ? '#353125' : '#fff8e6',
+      todayBorder: dark ? '#665738' : '#ebd8a2',
+      upcomingBackground: dark ? '#212f49' : '#eef3ff',
+      upcomingBorder: dark ? '#435c82' : '#c8d7f2',
+      neutralBackground: dark ? '#1e2a3b' : '#f1f3f7',
+      neutralBorder: palette.line,
+      scrim: dark ? 'rgba(5,10,18,0.74)' : 'rgba(16,25,43,0.5)',
+      recording: '#b52429',
+      recordingText: '#ffffff',
+    },
+  };
+}
+
+export type MobileTheme = ReturnType<typeof makeTheme>;
+export type ThemeVariants<T> = Readonly<Record<AppearanceMode, T>>;
+
+const themes = { dark: makeTheme('dark'), light: makeTheme('light') };
+export function mobileThemeForMode(mode: AppearanceMode): MobileTheme {
+  return themes[mode];
+}
+
+export function createThemedStyles<T>(factory: (theme: MobileTheme) => T): ThemeVariants<T> {
+  return { dark: factory(themes.dark), light: factory(themes.light) };
+}
+
+export const quickCaptureControl = {
+  minHeight: 52, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center',
+  alignContent: 'center', justifyContent: 'center', columnGap: 4, rowGap: 2,
+  paddingHorizontal: 3, paddingVertical: 6,
+} as const;

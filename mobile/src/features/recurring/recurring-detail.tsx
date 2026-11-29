@@ -1,7 +1,10 @@
-import { recordRowStyles } from '@/src/ui/record-row-styles';
+import { ThemedText as Text, ThemedTextInput as TextInput } from '@/src/ui/themed-controls';
+import { createThemedStyles } from '@/src/ui/theme';
+import { useThemeStyles } from '@/src/ui/appearance-provider';
+import { recordRowStyles as recordRowThemes } from '@/src/ui/record-row-styles';
 import { useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { mobileTheme } from '@/src/ui/theme';
+import { Alert, Pressable, StyleSheet, View } from 'react-native';
+
 import { shiftDay } from '../home/home-calendar-model';
 import { ManualWorkInput } from '../work/manual-work-input';
 import { RepeatOptions } from './repeat-options';
@@ -9,6 +12,7 @@ import { repeatOccurrences, repeatHistory, repeatSummary, validDay, validateRule
 import type { RepeatCommand } from './recurrence-store';
 
 export function RecurringDetail({work,today,busy,onMutate,onClose,selected,focusDate}: {work:RepeatingWork;today:string;busy:boolean;onMutate(command:RepeatCommand):Promise<boolean>;onClose():void;selected?:RepeatOccurrence|null;focusDate?:string}) {
+  const s = useThemeStyles(themedStyles);
  const revision=work.state.revisions.at(-1)!;
  const [year,setYear]=useState(Number(selected?.dueDate.slice(0,4)||focusDate?.slice(0,4)||today.slice(0,4)));
  const [editing,setEditing]=useState<'single'|'future'|null>(null),[title,setTitle]=useState(selected?.title||revision.title),[date,setDate]=useState(selected?.dueDate||today),[rule,setRule]=useState<RepeatRule|null>(revision.rule),[error,setError]=useState('');
@@ -51,5 +55,9 @@ export function RecurringDetail({work,today,busy,onMutate,onClose,selected,focus
   </View>{row.status==='skipped'&&revision.rule.kind==='after-completion'&&!row.nextDate?<View><TextInput accessibilityLabel="건너뛴 뒤 다음 예정일" value={next} placeholder="다음 날짜 YYYY-MM-DD" onChangeText={setNext} style={s.input}/>{button('다음 날짜 지정',()=>{if(validDay(next))void send({op:'next-date',key:row.key,originalDate:row.originalDate,nextDate:next});else setError('다음 날짜를 확인해주세요.');})}</View>:null}</View>)}
  </View>;
 }
-const c=mobileTheme.colors;
-const s=StyleSheet.create({root:{gap:10},row:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',gap:8},card:{padding:14,gap:8,borderRadius:mobileTheme.radius.card,borderWidth:1,borderColor:c.border,backgroundColor:c.surface},title:{...recordRowStyles.taskTitle,flexShrink:1},meta:recordRowStyles.taskMeta,button:{minHeight:48,paddingHorizontal:12,justifyContent:'center',borderRadius:mobileTheme.radius.control,borderWidth:1,borderColor:c.border},link:{fontSize:15,color:c.link},input:{minHeight:48,paddingHorizontal:12,borderWidth:1,borderColor:c.border,borderRadius:12,fontSize:16,color:c.text},error:{fontSize:14,color:c.danger}});
+
+const themedStyles = createThemedStyles(mobileTheme => {
+  const c=mobileTheme.colors;
+  const recordRowStyles = recordRowThemes[mobileTheme.mode];
+  return StyleSheet.create({root:{gap:10},row:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',gap:8},card:{padding:14,gap:8,borderRadius:mobileTheme.radius.card,borderWidth:1,borderColor:c.border,backgroundColor:c.surface},title:{...recordRowStyles.taskTitle,flexShrink:1},meta:recordRowStyles.taskMeta,button:{minHeight:48,paddingHorizontal:12,justifyContent:'center',borderRadius:mobileTheme.radius.control,borderWidth:1,borderColor:c.border},link:{fontSize:15,color:c.link},input:{minHeight:48,paddingHorizontal:12,borderWidth:1,borderColor:c.border,borderRadius:12,fontSize:16,color:c.text},error:{fontSize:14,color:c.danger}});
+});

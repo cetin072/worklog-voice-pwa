@@ -1,5 +1,9 @@
+import { AppearanceSettings } from '@/src/features/settings/appearance-settings';
+import { ThemedIndicator as ActivityIndicator, ThemedButton as Button, ThemedText as Text, ThemedTextInput as TextInput } from '@/src/ui/themed-controls';
+import { homeControl, type HomePalette, createThemedStyles } from '@/src/ui/theme';
+import { useThemeStyles, useMobileTheme } from '@/src/ui/appearance-provider';
 import { organizeVoiceRecord } from '@/src/features/work/voice-folder';
-import { workspaceStyles } from '@/src/ui/workspace-styles';
+import { workspaceStyles as workspaceThemes } from '@/src/ui/workspace-styles';
 import { WorkFolders } from '@/src/features/work/work-folders';
 import { organizeRecord } from '@/src/features/work/work-folders-store';
 import { TaejangDailyReport, useTaejangDailyReportAccess } from '@/src/features/daily-work-report/daily-work-report';
@@ -12,7 +16,7 @@ import { repeatHistory, repeatSummary } from '@/src/features/recurring/recurrenc
 import { seoulDate, shiftDay } from '@/src/features/home/home-calendar-model';
 import { LineIcon } from '@/src/ui/line-icon';
 import { HomeOverviewPanel } from '@/src/features/home/home-overview-panel';
-import { recordRowStyles } from '@/src/ui/record-row-styles';
+import { recordRowStyles as recordRowThemes } from '@/src/ui/record-row-styles';
 import { findWorklogReminderLinks } from '@/src/features/schedule/worklog-reminder-adapter';
 import { RepeatFromRecord } from '@/src/features/recurring/repeat-from-record';
 import { useRepeatingWork } from '@/src/features/recurring/use-repeating-work';
@@ -40,11 +44,10 @@ import type { ReminderTarget } from '@/src/features/schedule/worklog-reminder-ad
 import { reminderFailureMessage, savedReminderMessage } from '@/src/features/schedule/reminder-feedback';
 import { reminderSessionEpoch, reminderSyncEpoch } from '@/src/features/schedule/schedule-reminder-snapshot';
 import { briefingMetadata } from '@/src/platform/briefing-metadata';
-import { StatusBar } from 'expo-status-bar';
 import Constants from 'expo-constants';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { measureStartup } from '@/src/features/startup/startup-timing';
-import { ActivityIndicator, Alert, AppState, BackHandler, Button, KeyboardAvoidingView, Modal, Image, Linking, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
+import { Alert, AppState, BackHandler, KeyboardAvoidingView, Modal, Image, Linking, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -71,7 +74,7 @@ import { type BriefingNote, type BriefingSchedule, type BriefingTask, type Mobil
 import { getFreshAccessToken } from '@/src/platform/authenticated-access';
 import { usePlatform } from '@/src/providers/platform-provider';
 import type { PlatformSupabaseClient } from '@/src/platform/supabase';
-import { homeControl, homePalette, mobileTheme, type HomePalette } from '@/src/ui/theme';
+
 
 const QUICK_VOICE_SPEECH_RECOGNITION = createExpoSpeechRecognitionAdapter();
 const APP_BUILD_INFO = appBuildInfo(Constants.expoConfig);
@@ -207,6 +210,7 @@ function HomeTaskRow({ bucket, task, palette, onOpen, onEdit, onDelete, onComple
   bucket: BriefingBucket; task: BriefingTask; palette: HomePalette; onOpen(): void;
   onEdit?(): void; onDelete?(): void; onComplete?(): void; completing: boolean;
 }) {
+  const styles = useThemeStyles(themedStyles);
   const title = task.title || '제목 없는 업무';
   const reminder = useReminderStatus(task.pageId, true);
   const reserved = reminder.startsWith('이 기기 예약:');
@@ -247,6 +251,7 @@ function HomeTaskRow({ bucket, task, palette, onOpen, onEdit, onDelete, onComple
 }
 
 function JournalRecordRows({ records, empty, completed = false }: { records?: WorkJournalRecord[]; empty: string; completed?: boolean }) {
+  const styles = useThemeStyles(themedStyles);
   if (!records?.length) return <Text style={styles.emptyText}>{empty}</Text>;
   return records.map((record, index) => <View key={record.pageId || `journal-record-${index}`} style={styles.journalRow}>
     <Text style={styles.journalBullet}>{completed ? '✓' : '○'}</Text>
@@ -263,6 +268,7 @@ function JournalRecordRows({ records, empty, completed = false }: { records?: Wo
 }
 
 function JournalNoteRows({ notes, empty }: { notes?: WorkJournalNote[]; empty: string }) {
+  const styles = useThemeStyles(themedStyles);
   if (!notes?.length) return <Text style={styles.emptyText}>{empty}</Text>;
   return notes.map((note, index) => <View key={note.pageId || `journal-note-${index}`} style={styles.journalRow}>
     <Text style={styles.journalBullet}>•</Text>
@@ -277,6 +283,7 @@ function JournalNoteRows({ notes, empty }: { notes?: WorkJournalNote[]; empty: s
 }
 
 function JournalScheduleRows({ schedules, empty }: { schedules?: BriefingSchedule[]; empty: string }) {
+  const styles = useThemeStyles(themedStyles);
   if (!schedules?.length) return <Text style={styles.emptyText}>{empty}</Text>;
   return schedules.map((schedule, index) => <View key={schedule.scheduleId || `journal-schedule-${index}`} style={styles.journalRow}>
     <Text style={styles.journalTime}>{schedule.allDay ? '종일' : formatJournalTime(schedule.startsAt) || '시간 미정'}</Text>
@@ -288,11 +295,13 @@ function JournalScheduleRows({ schedules, empty }: { schedules?: BriefingSchedul
 }
 
 function ScheduleRows({ schedules, empty, onReminder, palette }: { schedules?: BriefingSchedule[]; empty: string; onReminder(schedule: BriefingSchedule): void; palette: HomePalette }) {
+  const styles = useThemeStyles(themedStyles);
   if (!schedules?.length) return <Text style={[styles.emptyText, { color: palette.muted }]}>{empty}</Text>;
   return schedules.map((schedule, index) => <View key={schedule.scheduleId || `${schedule.title}-${index}`} style={styles.scheduleRow}><Text style={[styles.scheduleDate, { color: palette.accent }]}>{formatSchedule(schedule)}</Text><Text style={[styles.taskTitle, { color: palette.text }]}>{schedule.title || '제목 없는 일정'}</Text>{schedule.location ? <Text style={[styles.taskMeta, { color: palette.muted }]}>{schedule.location}</Text> : null}{schedule.scheduleId ? <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 12, rowGap: 12, marginTop: 6 }}><ScheduleReminderLabel schedule={schedule} onPress={() => onReminder(schedule)} />{['confirmed', '확정'].includes(schedule.status || '') ? <CalendarExportPreview scheduleId={schedule.scheduleId} title={schedule.title || '일정'} startsAt={schedule.startsAt} allDay={schedule.allDay} dateKey={schedule.dateKey} /> : null}</View> : null}</View>);
 }
 
 function AuthAction({ title, variant, disabled = false, onPress }: { title: string; variant: 'google' | 'primary'; disabled?: boolean; onPress: () => void }) {
+  const styles = useThemeStyles(themedStyles);
   return <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ disabled }} disabled={disabled} style={[styles.authAction, variant === 'google' ? styles.authGoogleAction : styles.authPrimaryAction, disabled ? styles.authActionDisabled : null]} onPress={onPress}>
     {variant === 'google' ? <Image accessible={false} source={require('../assets/google-g.png')} style={{ width: 20, height: 20 }} /> : null}
     <Text style={[styles.authActionText, variant === 'primary' ? styles.authPrimaryActionText : null]}>{title}</Text>
@@ -300,6 +309,7 @@ function AuthAction({ title, variant, disabled = false, onPress }: { title: stri
 }
 
 function AuthModeSelector({ mode, onChange }: { mode: AuthMode; onChange: (mode: AuthMode) => void }) {
+  const styles = useThemeStyles(themedStyles);
   return <View style={styles.authModeSelector}>
     <Pressable accessibilityRole="button" accessibilityState={{ selected: mode === 'signIn' }} style={[styles.authModeChoice, mode === 'signIn' ? styles.authModeChoiceActive : null]} onPress={() => onChange('signIn')}>
       <Text style={[styles.authModeChoiceText, mode === 'signIn' ? styles.authModeChoiceTextActive : null]}>로그인</Text>
@@ -311,6 +321,7 @@ function AuthModeSelector({ mode, onChange }: { mode: AuthMode; onChange: (mode:
 }
 
 function SettingsGroup({ title, children }: { title: string; children: ReactNode }) {
+  const styles = useThemeStyles(themedStyles);
   return <View style={styles.settingsGroup}>
     <Text accessibilityRole="header" style={styles.settingsGroupTitle}>{title}</Text>
     <View style={styles.settingsGroupCard}>{children}</View>
@@ -318,6 +329,7 @@ function SettingsGroup({ title, children }: { title: string; children: ReactNode
 }
 
 function SettingsMenuItem({ title, description, onPress, accessibilityLabel, destructive = false, expanded }: { title: string; description?: string; onPress: () => void; accessibilityLabel?: string; destructive?: boolean; expanded?: boolean }) {
+  const styles = useThemeStyles(themedStyles);
   return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel || title} accessibilityState={expanded === undefined ? undefined : { expanded }} style={[styles.settingsMenuItem, destructive ? styles.settingsMenuItemDestructive : null]} onPress={onPress}>
     <View style={styles.settingsMenuCopy}>
       <Text style={[styles.settingsMenuTitle, destructive ? styles.settingsMenuTitleDestructive : null]}>{title}</Text>
@@ -345,6 +357,7 @@ const ANDROID_TOUCH_SMOKE_BRIEFING: MobileBriefing = {
 function HomeHeader({ onOpenRecordSearch, onOpenSettings, palette }: {
   onOpenRecordSearch(): void; onOpenSettings(): void; palette: HomePalette;
 }) {
+  const styles = useThemeStyles(themedStyles);
   return <View style={styles.header}>
     <View style={styles.headerBrand}>
       <Image accessible={false} source={require('../assets/icons/worklog-launcher-1024.png')} style={styles.headerMark} />
@@ -367,10 +380,12 @@ export default function HomeScreen({ initialScreen = 'home', initialRepeatWorkId
 }
 
 function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', initialRepeatWorkId, initialRepeatDate }: { androidTouchSmoke?: boolean; initialScreen?: 'home' | 'input'; initialRepeatWorkId?:string;initialRepeatDate?:string }) {
+  const mobileTheme = useMobileTheme();
+  const styles = themedStyles[mobileTheme.mode];
+  const workspaceStyles = workspaceThemes[mobileTheme.mode];
   const platform = usePlatform();
   const { error, authError, rememberedEmail, reload, clearAuthError, signIn, signUp, signInWithGoogle, signOut } = platform;
   const phase = platform.phase;
-  const dark = useColorScheme() === 'dark';
   const session = platform.session;
   const client = platform.client;
   const config = platform.config;
@@ -449,7 +464,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
     return () => { clearInterval(timer); subscription.remove(); };
   }, []);
   const [screen, applyScreen] = useState<AppScreen>(initialScreen);
-  const homeColors = homePalette(dark && screen === 'home');
+  const homeColors = mobileTheme.palette;
   const scrollRef = useRef<ScrollView>(null);
   const agendaTop = useRef(0);
   const agendaOffset = useRef(0);
@@ -1348,7 +1363,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
   if (phase === 'loading') return <StartupScreen stage="account" onRetry={reload} />;
   if (phase === 'error') return <View style={[styles.center, { paddingTop: 24 + insets.top, paddingBottom: 24 + insets.bottom }]}><Text style={styles.title}>연결을 확인해주세요</Text><Text style={styles.errorText}>{error}</Text><Button title="다시 시도" onPress={reload} /></View>;
 
-  if (!session) return <View style={[styles.page, { paddingTop: insets.top, paddingBottom: insets.bottom }]}><StatusBar style="dark" /><KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}><ScrollView contentContainerStyle={[styles.loginScroll, { paddingBottom: 20 + insets.bottom }]} keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled">
+  if (!session) return <View style={[styles.page, { paddingTop: insets.top, paddingBottom: insets.bottom }]}><KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}><ScrollView contentContainerStyle={[styles.loginScroll, { paddingBottom: 20 + insets.bottom }]} keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled">
     <View style={styles.loginHero}><Text style={styles.eyebrow}>나의 개인 업무공간</Text><Text style={styles.title}>🎙 업무수첩</Text><Text style={styles.body}>말하면 기록되고, 일정까지 한눈에</Text></View>
     <View style={styles.welcomeCard}><Text style={styles.welcomeTitle}>업무를 놓치지 않는{`\n`}개인 업무수첩</Text><View style={styles.welcomeBenefits}><Text style={styles.welcomeBenefit}>🎙 말하거나 직접 입력</Text><Text style={styles.welcomeBenefit}>📅 오늘·다가오는 일정 확인</Text><Text style={styles.welcomeBenefit}>✓ 저장 후 브리핑에서 바로 확인</Text></View></View>
     <View style={[styles.card, authMode === 'signUp' ? styles.signUpCard : null]}>
@@ -1413,7 +1428,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
   }
 
 
-  return <HomeReminderStatus client={client} briefing={briefing} scope={session.user.id} refreshKey={`${screen}:${briefingNow}:${Boolean(reminderTarget)}`}><View style={[styles.page, { paddingTop: insets.top, backgroundColor: screen === 'home' ? homeColors.background : mobileTheme.colors.background }]}><StatusBar style={dark && screen === 'home' ? 'light' : 'dark'} /><KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}><View style={styles.authenticatedShell}><View style={styles.contentPane}><ScrollView ref={scrollRef} style={styles.contentScroll} contentContainerStyle={[styles.scroll, { paddingBottom: 16 }]}
+  return <HomeReminderStatus client={client} briefing={briefing} scope={session.user.id} refreshKey={`${screen}:${briefingNow}:${Boolean(reminderTarget)}`}><View style={[styles.page, { paddingTop: insets.top }]}><KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}><View style={styles.authenticatedShell}><View style={styles.contentPane}><ScrollView ref={scrollRef} style={styles.contentScroll} contentContainerStyle={[styles.scroll, { paddingBottom: 16 }]}
     refreshControl={screen === 'home' ? <RefreshControl refreshing={briefingBusy} onRefresh={() => void refreshBriefing()} tintColor={homeColors.accent} colors={[homeColors.accent]} /> : undefined}
     keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled">
     <HomeHeader palette={homeColors} onOpenRecordSearch={() => { setSearchReturn(screen === 'work' ? 'work' : 'home'); setScreen('recordSearch'); }}
@@ -1568,6 +1583,9 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
     {screen === 'meeting' ? <View style={styles.panel}><PanelHead eyebrow="장시간 녹음" title="회의 녹음" onClose={() => setScreen(meetingReturn)} /><VoiceRecorderCard mode="meeting" /></View> : null}
     {screen === 'settings' ? <View style={styles.settingsPanel}>
       <PanelHead eyebrow="내 업무공간" title="설정" onClose={() => setScreen('home')} />
+      <SettingsGroup title="화면 모드">
+        <AppearanceSettings />
+      </SettingsGroup>
       <SettingsGroup title="기록 도구">
         <SettingsMenuItem title="회의 녹음" description="장시간 녹음 · 베타" onPress={() => { setMeetingReturn('settings'); setScreen('meeting'); }} />
         <SettingsMenuItem title="업무일지" accessibilityLabel="업무일지 열기" onPress={openJournal} />
@@ -1612,7 +1630,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
     <Text style={styles.undoText} numberOfLines={2}>{screen === 'home' && undoTask ? `${undoTask.title} 완료` : (messageTone === 'success' && message) || savedReminder?.message}</Text>
     {screen === 'home' && undoTask ? <Pressable accessibilityRole="button" disabled={Boolean(taskBusyId)} style={styles.snackAction} onPress={() => void undoCompletedTask()}>
       <Text style={styles.undoAction}>실행 취소</Text>
-    </Pressable> : <Pressable accessibilityRole="button" accessibilityLabel="저장 안내 닫기" style={styles.iconTarget} onPress={() => { clearMessage(); if (savedReminder?.transient) setSavedReminder(null); }}><LineIcon name="close" color="#fff" size={16} /></Pressable>}
+    </Pressable> : <Pressable accessibilityRole="button" accessibilityLabel="저장 안내 닫기" style={styles.iconTarget} onPress={() => { clearMessage(); if (savedReminder?.transient) setSavedReminder(null); }}><LineIcon name="close" color={homeColors.overviewText} size={16} /></Pressable>}
   </View> : null}
   {showQuickVoice ? <View pointerEvents="box-none" style={[styles.quickVoiceFooter, { backgroundColor: homeColors.surface, borderTopColor: homeColors.line }]}>
     <ScrollView bounces={false} keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }}>
@@ -1674,9 +1692,9 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
     })}
   </View>
     {client && reminderTarget ? <WorklogReminderSheet key={`${session.user.id}:${reminderTarget.scheduleId || reminderTarget.recordId}`} client={client} target={reminderTarget} onClose={() => setReminderTarget(null)} /> : null}
-  {repeatCreating && editTaskId ? <Modal visible animationType="slide" onRequestClose={()=>setRepeatCreating(false)}><ScrollView contentContainerStyle={[styles.scroll,{paddingTop:insets.top+16,paddingBottom:insets.bottom+24}]}><PanelHead eyebrow="기존 업무" title="반복 설정" onClose={()=>setRepeatCreating(false)}/><RepeatFromRecord initial={{transcript:editTitle,dueDate:editDate||seoulTodayKey(),dueTime:editTime}} busy={recurring.busy} onSave={async revision=>{try{const guard=reminderSessionEpoch.capture();const links=await findWorklogReminderLinks(client!,[editTaskId],guard);if(!guard()||repeatCreateTarget.current!==editTaskId)return false;if(await recurring.mutate(editTaskId,{op:'create',revision:{...revision,sourceScheduleIds:[...new Set(links[editTaskId]||[])].sort()}})){setRepeatCreating(false);setEditTaskId(null);return true;}}catch{showMessage('연결된 일정 확인 필요 · 입력을 유지했습니다. 다시 시도해주세요.','error');}return false;}}/>{recurring.error?<Text style={styles.errorText}>{recurring.error}</Text>:null}</ScrollView></Modal> : null}
-  {repeatDetail && recurring.loaded && !recurring.works.some(w=>w.workRecordId===repeatDetail.workId)?<Modal visible onRequestClose={()=>setRepeatDetail(null)}><View style={[styles.scroll,{paddingTop:insets.top+24}]}><Text style={styles.body}>반복 업무를 찾지 못했거나 접근할 수 없습니다.</Text><Button title="닫기" onPress={()=>setRepeatDetail(null)}/></View></Modal>:null}
-  {repeatDetail && recurring.works.some(w=>w.workRecordId===repeatDetail.workId) ? <Modal visible animationType="slide" onRequestClose={()=>setRepeatDetail(null)}><ScrollView contentContainerStyle={[styles.scroll,{paddingTop:insets.top+16,paddingBottom:insets.bottom+24}]}><RecurringDetail key={repeatDetail.workId} work={recurring.works.find(w=>w.workRecordId===repeatDetail.workId)!} today={seoulTodayKey()} busy={recurring.busy} selected={repeatDetail.row} focusDate={repeatDetail.focusDate} onClose={()=>setRepeatDetail(null)} onMutate={command=>recurring.mutate(repeatDetail.workId,command)}/>{recurring.error?<Text style={styles.errorText}>{recurring.error}</Text>:null}</ScrollView></Modal> : null}
+  {repeatCreating && editTaskId ? <Modal visible animationType="slide" onRequestClose={()=>setRepeatCreating(false)}><ScrollView style={styles.page} contentContainerStyle={[styles.scroll,{paddingTop:insets.top+16,paddingBottom:insets.bottom+24}]}><PanelHead eyebrow="기존 업무" title="반복 설정" onClose={()=>setRepeatCreating(false)}/><RepeatFromRecord initial={{transcript:editTitle,dueDate:editDate||seoulTodayKey(),dueTime:editTime}} busy={recurring.busy} onSave={async revision=>{try{const guard=reminderSessionEpoch.capture();const links=await findWorklogReminderLinks(client!,[editTaskId],guard);if(!guard()||repeatCreateTarget.current!==editTaskId)return false;if(await recurring.mutate(editTaskId,{op:'create',revision:{...revision,sourceScheduleIds:[...new Set(links[editTaskId]||[])].sort()}})){setRepeatCreating(false);setEditTaskId(null);return true;}}catch{showMessage('연결된 일정 확인 필요 · 입력을 유지했습니다. 다시 시도해주세요.','error');}return false;}}/>{recurring.error?<Text style={styles.errorText}>{recurring.error}</Text>:null}</ScrollView></Modal> : null}
+  {repeatDetail && recurring.loaded && !recurring.works.some(w=>w.workRecordId===repeatDetail.workId)?<Modal visible onRequestClose={()=>setRepeatDetail(null)}><View style={[styles.page, styles.scroll,{paddingTop:insets.top+24}]}><Text style={styles.body}>반복 업무를 찾지 못했거나 접근할 수 없습니다.</Text><Button title="닫기" onPress={()=>setRepeatDetail(null)}/></View></Modal>:null}
+  {repeatDetail && recurring.works.some(w=>w.workRecordId===repeatDetail.workId) ? <Modal visible animationType="slide" onRequestClose={()=>setRepeatDetail(null)}><ScrollView style={styles.page} contentContainerStyle={[styles.scroll,{paddingTop:insets.top+16,paddingBottom:insets.bottom+24}]}><RecurringDetail key={repeatDetail.workId} work={recurring.works.find(w=>w.workRecordId===repeatDetail.workId)!} today={seoulTodayKey()} busy={recurring.busy} selected={repeatDetail.row} focusDate={repeatDetail.focusDate} onClose={()=>setRepeatDetail(null)} onMutate={command=>recurring.mutate(repeatDetail.workId,command)}/>{recurring.error?<Text style={styles.errorText}>{recurring.error}</Text>:null}</ScrollView></Modal> : null}
   {personalCalendarOpen && config?.dataSchema === 'worklog' ? <PersonalCalendarSheet repeatingWorks={recurring.works} onOpenRepeating={(id,date)=>{setPersonalCalendarOpen(false);setRepeatDetail({workId:id.split(':')[1],focusDate:date});}} key={session.user.id} initialDate={personalCalendarDate} startInDraft={personalCalendarCreate} onClose={() => setPersonalCalendarOpen(false)} onSaved={() => { void refreshBriefing(); }} /> : null}
   <WorkRecordEditSheet
     key={`${session.user.id}:${editTaskId || 'closed'}`}
@@ -1726,13 +1744,17 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
 }
 
 function PanelHead({ eyebrow, title, onClose }: { eyebrow: string; title: string; onClose: () => void }) {
+  const styles = useThemeStyles(themedStyles);
   return <View style={styles.sectionHead}><View style={styles.sectionHeadText}><Text style={styles.eyebrow}>{eyebrow}</Text><Text style={styles.sectionTitle}>{title}</Text></View><Pressable accessibilityRole="button" style={styles.closeButton} onPress={onClose}><Text style={styles.linkText}>닫기</Text></Pressable></View>;
 }
 
-const styles = StyleSheet.create({
-  reminderHelp: { backgroundColor: '#f1f5f9', borderRadius: 12, padding: 12, gap: 6 },
-  reminderHelpTitle: { fontSize: 15, color: '#334155', fontWeight: '700' },
-  reminderHelpText: { fontSize: 14, color: '#475569' },
+const themedStyles = createThemedStyles(mobileTheme => {
+  const workspaceStyles = workspaceThemes[mobileTheme.mode];
+  const recordRowStyles = recordRowThemes[mobileTheme.mode];
+  return StyleSheet.create({
+  reminderHelp: { backgroundColor: mobileTheme.colors.neutralBackground, borderRadius: 12, padding: 12, gap: 6 },
+  reminderHelpTitle: { fontSize: 15, color: mobileTheme.colors.textSecondary, fontWeight: '700' },
+  reminderHelpText: { fontSize: 14, color: mobileTheme.colors.textSecondary },
   homeFilters: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   homeFilter: workspaceStyles.filter,
   homeFilterActive: { borderWidth: 2 },
@@ -1757,13 +1779,13 @@ const styles = StyleSheet.create({
   headerActions: { flexDirection: 'row' },
   iconTarget: { width: homeControl, minHeight: homeControl, alignItems: 'center', justifyContent: 'center' },
   loginHero: { gap: mobileTheme.spacing.compact, padding: mobileTheme.spacing.compact },
-  welcomeCard: { gap: 8, padding: 18, borderRadius: mobileTheme.radius.card, backgroundColor: '#172b4d' },
-  welcomeTitle: { fontSize: 21, fontWeight: '800', color: '#ffffff', lineHeight: 28 },
+  welcomeCard: { gap: 8, padding: 18, borderRadius: mobileTheme.radius.card, backgroundColor: mobileTheme.palette.overview },
+  welcomeTitle: { fontSize: 21, fontWeight: '800', color: mobileTheme.colors.primaryText, lineHeight: 28 },
   welcomeBenefits: { gap: 7, paddingTop: 2 },
-  welcomeBenefit: { color: '#e0e8f5', fontSize: 14, fontWeight: '700', lineHeight: 20 },
+  welcomeBenefit: { color: mobileTheme.palette.overviewMuted, fontSize: 14, fontWeight: '700', lineHeight: 20 },
   card: { backgroundColor: mobileTheme.colors.surface, borderRadius: mobileTheme.radius.card, padding: mobileTheme.spacing.card, gap: 14 },
   panel: { gap: 12 },
-  eyebrow: { fontSize: 12, fontWeight: '700', letterSpacing: 1.1, color: '#5f6570' },
+  eyebrow: { fontSize: 12, fontWeight: '700', letterSpacing: 1.1, color: mobileTheme.colors.textMuted },
   title: { fontSize: 28, fontWeight: '800', color: mobileTheme.colors.text },
   sectionTitle: { fontSize: 20, fontWeight: '800', color: mobileTheme.colors.text },
   body: { fontSize: 15, color: mobileTheme.colors.textSecondary, lineHeight: 22 },
@@ -1775,7 +1797,7 @@ const styles = StyleSheet.create({
   linkText: workspaceStyles.link,
   loadingInline: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 16 },
   errorPanel: { gap: 10 },
-  saveFeedback: { gap: 8, padding: 14, borderRadius: mobileTheme.radius.control, backgroundColor: '#eef8f0', borderWidth: 1, borderColor: '#bbdfc2' },
+  saveFeedback: { gap: 8, padding: 14, borderRadius: mobileTheme.radius.control, backgroundColor: mobileTheme.colors.successBackground, borderWidth: 1, borderColor: mobileTheme.colors.successBorder },
   saveFeedbackHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 },
   saveFeedbackEyebrow: { fontSize: 10, fontWeight: '800', letterSpacing: 0.7, color: mobileTheme.colors.textMuted },
   saveFeedbackTitle: { fontSize: 17, fontWeight: '800', color: mobileTheme.colors.success, marginTop: 2 },
@@ -1783,97 +1805,97 @@ const styles = StyleSheet.create({
   saveFeedbackText: { fontSize: 14, lineHeight: 20, color: mobileTheme.colors.text },
   saveFeedbackSchedule: { fontSize: 13, fontWeight: '800', color: mobileTheme.colors.link, lineHeight: 19 },
   saveFeedbackMeta: { fontSize: 12, color: mobileTheme.colors.textMuted, lineHeight: 18 },
-  saveFeedbackReminder: { gap: 6, borderTopWidth: 1, borderTopColor: '#bbdfc2', paddingTop: 8 },
-  saveFeedbackReminderAction: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 10, backgroundColor: '#fff', borderWidth: 1, borderColor: '#9fc6ae' },
+  saveFeedbackReminder: { gap: 6, borderTopWidth: 1, borderTopColor: mobileTheme.colors.successBorder, paddingTop: 8 },
+  saveFeedbackReminderAction: { alignSelf: 'flex-start', minHeight: mobileTheme.size.touchTarget, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 10, backgroundColor: mobileTheme.colors.surface, borderWidth: 1, borderColor: mobileTheme.colors.successBorder },
   saveFeedbackReminderActionText: { fontSize: 13, fontWeight: '800', color: mobileTheme.colors.link },
   errorText: { color: mobileTheme.colors.danger, lineHeight: 20 },
-  successText: { color: mobileTheme.colors.success, lineHeight: 20, backgroundColor: '#eaf4ea', padding: 10, borderRadius: mobileTheme.radius.compact },
+  successText: { color: mobileTheme.colors.success, lineHeight: 20, backgroundColor: mobileTheme.colors.successBackground, padding: 10, borderRadius: mobileTheme.radius.compact },
   infoText: { color: mobileTheme.colors.textSecondary, lineHeight: 20, backgroundColor: mobileTheme.colors.neutralBackground, padding: 10, borderRadius: mobileTheme.radius.compact },
   emptyText: workspaceStyles.empty,
   helpText: { fontSize: 12, color: mobileTheme.colors.textMuted, lineHeight: 18 },
   emptyAction: { gap: 10, paddingTop: 8 },
   journalScreen: { gap: 14 },
   journalDateNav: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: 12, borderRadius: 16, backgroundColor: mobileTheme.colors.surface },
-  journalNavButton: { minWidth: 68, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 12, borderWidth: 1, borderColor: mobileTheme.colors.border, backgroundColor: '#fff' },
+  journalNavButton: { minWidth: 68, minHeight: mobileTheme.size.touchTarget, alignItems: 'center', justifyContent: 'center', borderRadius: 12, borderWidth: 1, borderColor: mobileTheme.colors.border, backgroundColor: mobileTheme.colors.surface },
   journalNavText: { fontSize: 13, fontWeight: '800', color: mobileTheme.colors.link },
   journalDateTitleWrap: { flex: 1, alignItems: 'center', gap: 3 },
   journalDateTitle: { fontSize: 17, fontWeight: '800', color: mobileTheme.colors.text, textAlign: 'center' },
   journalTodayLink: { fontSize: 12, fontWeight: '800', color: mobileTheme.colors.link, paddingHorizontal: 8, paddingVertical: 3 },
   journalTodayLinkDisabled: { color: mobileTheme.colors.textMuted },
-  journalSection: { gap: 8, padding: 14, borderRadius: 18, backgroundColor: mobileTheme.colors.surface, borderWidth: 1, borderColor: mobileTheme.colors.border },
+  journalSection: { gap: 8, padding: 14, borderRadius: mobileTheme.radius.card, backgroundColor: mobileTheme.colors.surface, borderWidth: 1, borderColor: mobileTheme.colors.border },
   journalSectionTitle: { fontSize: 17, fontWeight: '800', color: mobileTheme.colors.text },
-  journalRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 9, borderTopWidth: 1, borderTopColor: 'rgba(107,114,128,0.12)' },
+  journalRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 9, borderTopWidth: 1, borderTopColor: mobileTheme.colors.borderSubtle },
   journalBullet: { width: 22, fontSize: 16, fontWeight: '900', color: mobileTheme.colors.textSecondary, textAlign: 'center', paddingTop: 1 },
   journalTime: { width: 48, fontSize: 13, fontWeight: '800', color: mobileTheme.colors.link, paddingTop: 2 },
-  detailSection: { gap: 8, borderTopWidth: 1, borderTopColor: '#eceef1', paddingTop: 16 },
-  detailTitle: { fontSize: 16, fontWeight: '800', color: '#17191d' },
-  briefingSection: { borderWidth: 1, borderRadius: 18, padding: 14, gap: 8 },
+  detailSection: { gap: 8, borderTopWidth: 1, borderTopColor: mobileTheme.colors.borderSubtle, paddingTop: 16 },
+  detailTitle: { fontSize: 16, fontWeight: '800', color: mobileTheme.colors.text },
+  briefingSection: { borderWidth: 1, borderRadius: mobileTheme.radius.card, padding: 14, gap: 8 },
   sectionDanger: { backgroundColor: mobileTheme.colors.overdueBackground, borderColor: mobileTheme.colors.overdueBorder },
   sectionWarning: { backgroundColor: mobileTheme.colors.todayBackground, borderColor: mobileTheme.colors.todayBorder },
   sectionInfo: { backgroundColor: mobileTheme.colors.upcomingBackground, borderColor: mobileTheme.colors.upcomingBorder },
   sectionNeutral: { backgroundColor: mobileTheme.colors.neutralBackground, borderColor: mobileTheme.colors.neutralBorder },
   briefingSectionHead: workspaceStyles.heading,
   briefingSectionTitle: workspaceStyles.title,
-  moreButton: { minHeight: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 10, borderWidth: 1, borderColor: '#d1d5db', backgroundColor: '#fff' },
-  moreButtonText: { fontSize: 12, fontWeight: '800', color: '#374151' },
-  sectionCount: { minWidth: 26, height: 26, textAlign: 'center', textAlignVertical: 'center', borderRadius: 13, overflow: 'hidden', backgroundColor: '#e5e7eb', color: '#374151', fontSize: 12, fontWeight: '800' },
-  taskRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 10, borderTopWidth: 1, borderTopColor: 'rgba(107,114,128,0.15)' },
-  focusTaskRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, borderTopWidth: 1, borderTopColor: 'rgba(107,114,128,0.15)' },
+  moreButton: { minHeight: mobileTheme.size.touchTarget, alignItems: 'center', justifyContent: 'center', borderRadius: 10, borderWidth: 1, borderColor: mobileTheme.colors.border, backgroundColor: mobileTheme.colors.surface },
+  moreButtonText: { fontSize: 12, fontWeight: '800', color: mobileTheme.colors.textSecondary },
+  sectionCount: { minWidth: 26, height: 26, textAlign: 'center', textAlignVertical: 'center', borderRadius: 13, overflow: 'hidden', backgroundColor: mobileTheme.colors.neutralBackground, color: mobileTheme.colors.textSecondary, fontSize: 12, fontWeight: '800' },
+  taskRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 10, borderTopWidth: 1, borderTopColor: mobileTheme.colors.borderSubtle },
+  focusTaskRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, borderTopWidth: 1, borderTopColor: mobileTheme.colors.borderSubtle },
   focusMetaLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
-  focusReason: { fontSize: 13, fontWeight: '800', color: '#9a3412', lineHeight: 18 },
-  focusStatus: { fontSize: 11, fontWeight: '800', color: '#374151', backgroundColor: '#e5e7eb', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999 },
+  focusReason: { fontSize: 13, fontWeight: '800', color: mobileTheme.colors.warning, lineHeight: 18 },
+  focusStatus: { fontSize: 11, fontWeight: '800', color: mobileTheme.colors.textSecondary, backgroundColor: mobileTheme.colors.neutralBackground, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999 },
   taskMain: { flex: 1, minWidth: 0, gap: 3 },
   taskActions: { flexShrink: 0, gap: 6, alignItems: 'stretch' },
   focusTaskActions: { flexShrink: 0, gap: 6, alignItems: 'stretch' },
   taskMinorActions: { flexDirection: 'row', gap: 6 },
   taskTitle: recordRowStyles.taskTitle,
   taskMeta: recordRowStyles.taskMeta,
-  taskBadge: { alignSelf: 'flex-start', fontSize: 11, fontWeight: '700', color: '#374151', backgroundColor: '#e5e7eb', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999 },
-  followUp: { fontSize: 13, color: '#4b515c', lineHeight: 18 },
-  reminderShortcut: { alignSelf: 'flex-start', minHeight: 40, justifyContent: 'center', paddingHorizontal: 11, marginTop: 8, borderRadius: 10, borderWidth: 1, borderColor: '#93b5e6', backgroundColor: '#eaf3ff' },
-  reminderShortcutText: { color: '#20599a', fontSize: 12, fontWeight: '900' },
+  taskBadge: { alignSelf: 'flex-start', fontSize: 11, fontWeight: '700', color: mobileTheme.colors.textSecondary, backgroundColor: mobileTheme.colors.neutralBackground, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999 },
+  followUp: { fontSize: 13, color: mobileTheme.colors.textSecondary, lineHeight: 18 },
+  reminderShortcut: { alignSelf: 'flex-start', minHeight: mobileTheme.size.touchTarget, justifyContent: 'center', paddingHorizontal: 11, marginTop: 8, borderRadius: 10, borderWidth: 1, borderColor: mobileTheme.colors.border, backgroundColor: mobileTheme.colors.selectionBackground },
+  reminderShortcutText: { color: mobileTheme.colors.link, fontSize: 12, fontWeight: '900' },
   inlineEdit: recordRowStyles.inlineEdit,
   inlineEditText: recordRowStyles.inlineEditText,
   inlineDelete: recordRowStyles.inlineDelete,
   inlineDeleteText: recordRowStyles.inlineDeleteText,
-  inlineComplete: { minHeight: 48, minWidth: 60, paddingHorizontal: 10, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: '#111827' },
+  inlineComplete: { minHeight: 48, minWidth: 60, paddingHorizontal: 10, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: mobileTheme.colors.primary },
   inlineCompleteBusy: { opacity: 0.55 },
-  inlineCompleteText: { color: '#fff', fontSize: 12, fontWeight: '800' },
-  undoBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: 12, borderRadius: 14, backgroundColor: '#111827' },
-  undoText: { flex: 1, color: '#fff', fontSize: 13, fontWeight: '700' },
-  undoAction: { color: '#fff', fontSize: 13, fontWeight: '900', textDecorationLine: 'underline' },
-  notificationFocus: { gap: 8, padding: 10, borderRadius: 12, backgroundColor: '#eff6ff' },
+  inlineCompleteText: { color: mobileTheme.colors.primaryText, fontSize: 12, fontWeight: '800' },
+  undoBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: 12, borderRadius: 14, backgroundColor: mobileTheme.palette.overview },
+  undoText: { flex: 1, color: mobileTheme.colors.primaryText, fontSize: 13, fontWeight: '700' },
+  undoAction: { color: mobileTheme.colors.primaryText, fontSize: 13, fontWeight: '900', textDecorationLine: 'underline' },
+  notificationFocus: { gap: 8, padding: 10, borderRadius: 12, backgroundColor: mobileTheme.colors.selectionBackground },
   scheduleGroup: { gap: 8, paddingTop: 6 },
   statusActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  statusButton: { minHeight: 44, paddingHorizontal: 12, justifyContent: 'center', borderWidth: 1, borderColor: '#cfd5dd', borderRadius: 12, backgroundColor: '#fff' },
-  statusButtonActive: { backgroundColor: '#e8f0fe', borderColor: '#275daf' },
-  statusButtonText: { fontSize: 14, fontWeight: '700', color: '#30343b' },
-  scheduleRow: { gap: 3, borderLeftWidth: 3, borderLeftColor: '#80a9e8', paddingLeft: 10, paddingVertical: 5 },
-  scheduleDate: { fontSize: 13, fontWeight: '700', color: '#275daf' },
+  statusButton: { minHeight: mobileTheme.size.touchTarget, paddingHorizontal: 12, justifyContent: 'center', borderWidth: 1, borderColor: mobileTheme.colors.border, borderRadius: 12, backgroundColor: mobileTheme.colors.surface },
+  statusButtonActive: { backgroundColor: mobileTheme.colors.selectionBackground, borderColor: mobileTheme.colors.link },
+  statusButtonText: { fontSize: 14, fontWeight: '700', color: mobileTheme.colors.text },
+  scheduleRow: { gap: 3, borderLeftWidth: 3, borderLeftColor: mobileTheme.colors.link, paddingLeft: 10, paddingVertical: 5 },
+  scheduleDate: { fontSize: 13, fontWeight: '700', color: mobileTheme.colors.link },
   input: { minHeight: mobileTheme.size.input, borderWidth: 1, borderColor: mobileTheme.colors.border, borderRadius: mobileTheme.radius.control, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16, backgroundColor: mobileTheme.colors.surface },
   multiline: { minHeight: 150 },
   passwordRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   passwordInput: { flex: 1 },
-  passwordToggle: { minWidth: 58, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#d7dae0', borderRadius: 12, backgroundColor: '#fff' },
-  passwordToggleText: { fontSize: 14, fontWeight: '700', color: '#30343b' },
+  passwordToggle: { minWidth: 58, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: mobileTheme.colors.border, borderRadius: 12, backgroundColor: mobileTheme.colors.surface },
+  passwordToggleText: { fontSize: 14, fontWeight: '700', color: mobileTheme.colors.text },
   dividerRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  dividerLine: { flex: 1, height: 1, backgroundColor: '#e1e4e8' },
-  dividerText: { fontSize: 12, fontWeight: '700', color: '#8a9099' },
-  signUpCard: { borderWidth: 2, borderColor: '#9cc3ff', backgroundColor: '#f8fbff' },
-  authModeSelector: { flexDirection: 'row', gap: 8, padding: 4, borderRadius: 14, backgroundColor: '#eef1f5' },
-  authModeChoice: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10, borderRadius: 11 },
-  authModeChoiceActive: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#9bb9e8' },
-  authModeChoiceText: { color: '#667085', fontSize: 14, fontWeight: '800' },
-  authModeChoiceTextActive: { color: '#1d4f91' },
+  dividerLine: { flex: 1, height: 1, backgroundColor: mobileTheme.colors.borderSubtle },
+  dividerText: { fontSize: 12, fontWeight: '700', color: mobileTheme.colors.textMuted },
+  signUpCard: { borderWidth: 2, borderColor: mobileTheme.colors.link, backgroundColor: mobileTheme.colors.neutralBackground },
+  authModeSelector: { flexDirection: 'row', gap: 8, padding: 4, borderRadius: 14, backgroundColor: mobileTheme.colors.neutralBackground },
+  authModeChoice: { flex: 1, minHeight: mobileTheme.size.touchTarget, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10, borderRadius: 11 },
+  authModeChoiceActive: { backgroundColor: mobileTheme.colors.surface, borderWidth: 1, borderColor: mobileTheme.colors.link },
+  authModeChoiceText: { color: mobileTheme.colors.textMuted, fontSize: 14, fontWeight: '800' },
+  authModeChoiceTextActive: { color: mobileTheme.colors.link },
   authModeIntro: { gap: 5, paddingVertical: 2 },
-  authModeEyebrow: { color: '#5273a6', fontSize: 12, fontWeight: '900', letterSpacing: 0.7 },
+  authModeEyebrow: { color: mobileTheme.colors.link, fontSize: 12, fontWeight: '900', letterSpacing: 0.7 },
   authAction: { width: '100%', minHeight: 52, flexDirection: 'row', gap: 10, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14, borderRadius: mobileTheme.radius.control, borderWidth: 1 },
-  authGoogleAction: { borderColor: '#747775', backgroundColor: '#ffffff' },
+  authGoogleAction: { borderColor: mobileTheme.colors.border, backgroundColor: mobileTheme.colors.surface },
   authPrimaryAction: { minHeight: 56, borderColor: mobileTheme.colors.primary, backgroundColor: mobileTheme.colors.primary },
   authActionDisabled: { opacity: 0.5 },
   authActionText: { color: mobileTheme.colors.text, fontSize: 15, fontWeight: '800' },
   authPrimaryActionText: { color: mobileTheme.colors.primaryText, fontSize: 16 },
-  authModeSwitch: { alignSelf: 'center', minHeight: 40, justifyContent: 'center', paddingHorizontal: 8 },
+  authModeSwitch: { alignSelf: 'center', minHeight: mobileTheme.size.touchTarget, justifyContent: 'center', paddingHorizontal: 8 },
   authModeSwitchText: { color: mobileTheme.colors.link, fontSize: 14, fontWeight: '800', textAlign: 'center', textDecorationLine: 'underline' },
   authHint: { fontSize: 12, color: mobileTheme.colors.textMuted, lineHeight: 18 },
   homeRefresh: workspaceStyles.refresh,
@@ -1889,7 +1911,7 @@ const styles = StyleSheet.create({
   homeTaskTitle: { fontSize: 15, fontWeight: '700' },
   homeTaskMetaLine: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 5 },
   homeTaskMeta: { fontSize: 12 },
-  homeSnack: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#142844', borderRadius: 12, marginHorizontal: 12, marginBottom: 6, paddingLeft: 12, minHeight: homeControl },
+  homeSnack: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: mobileTheme.palette.overview, borderRadius: 12, marginHorizontal: 12, marginBottom: 6, paddingLeft: 12, minHeight: homeControl },
   snackAction: { minHeight: homeControl, justifyContent: 'center', paddingHorizontal: 12 },
   settingsPanel: { gap: mobileTheme.spacing.section, paddingBottom: mobileTheme.spacing.page },
   settingsGroup: { gap: 8 },
@@ -1897,7 +1919,7 @@ const styles = StyleSheet.create({
   settingsGroupCard: { backgroundColor: mobileTheme.colors.surface, borderRadius: 16, borderWidth: 1, borderColor: mobileTheme.colors.borderSubtle, overflow: 'hidden' },
   settingsAccount: { padding: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: mobileTheme.colors.borderSubtle },
   settingsMenuItem: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: mobileTheme.colors.borderSubtle },
-  settingsMenuItemDestructive: { backgroundColor: '#fff7f7' },
+  settingsMenuItemDestructive: { backgroundColor: mobileTheme.colors.dangerBackground },
   settingsMenuCopy: { flex: 1, minWidth: 0, gap: 3 },
   settingsMenuTitle: { color: mobileTheme.colors.text, fontSize: 16, fontWeight: '800' },
   settingsMenuTitleDestructive: { color: mobileTheme.colors.danger },
@@ -1905,16 +1927,10 @@ const styles = StyleSheet.create({
   settingsMenuChevron: { color: mobileTheme.colors.link, fontSize: 26, fontWeight: '400' },
   settingsPolicyDetails: { backgroundColor: mobileTheme.colors.neutralBackground },
   settingsMeta: { color: mobileTheme.colors.textMuted, fontSize: 12, padding: 14, lineHeight: 18 },
-  patchNoteItem: { fontSize: 14, color: '#4b515c', lineHeight: 21 },
-  message: { padding: 14, borderRadius: 12, backgroundColor: '#eaf4ea', color: '#245c2a', lineHeight: 20 },
-  messageInline: { padding: 12, borderRadius: 10, backgroundColor: '#eaf4ea', color: '#245c2a', lineHeight: 20 },
-  messageError: { backgroundColor: '#fff0f0', color: mobileTheme.colors.danger },
+  patchNoteItem: { fontSize: 14, color: mobileTheme.colors.textSecondary, lineHeight: 21 },
+  message: { padding: 14, borderRadius: 12, backgroundColor: mobileTheme.colors.successBackground, color: mobileTheme.colors.success, lineHeight: 20 },
+  messageInline: { padding: 12, borderRadius: 10, backgroundColor: mobileTheme.colors.successBackground, color: mobileTheme.colors.success, lineHeight: 20 },
+  messageError: { backgroundColor: mobileTheme.colors.dangerBackground, color: mobileTheme.colors.danger },
   messageInfo: { backgroundColor: mobileTheme.colors.neutralBackground, color: mobileTheme.colors.textSecondary },
 });
-
-const sectionToneStyles = {
-  danger: styles.sectionDanger,
-  warning: styles.sectionWarning,
-  info: styles.sectionInfo,
-  neutral: styles.sectionNeutral,
-};
+});
