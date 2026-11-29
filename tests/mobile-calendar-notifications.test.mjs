@@ -26,10 +26,10 @@ test('External Calendar integration is removed from the mobile runtime', () => {
 
 test('Internal schedules stay visible and creatable without external Calendar', () => {
   assert.match(homeSource + fs.readFileSync('mobile/src/features/home/home-calendar.tsx', 'utf8'), /오늘 일정/);
-  assert.match(homeSource, /업무 · 메모 · 일정/);
+  assert.match(fs.readFileSync('mobile/src/features/home/home-calendar.tsx','utf8'), /onOpenCalendar\(selected, true\)/);
   assert.match(homeSource, /ScheduleRows/);
   assert.match(homeSource, /scheduleCreated/);
-  assert.match(homeSource, /이 기기 기준 · 알림 표시 도움말/);
+  assert.match(homeSource, /<SettingsMenuItem title="알림·리마인더"/);
 });
 
 test('Local notifications remain available without Calendar startup recovery', () => {

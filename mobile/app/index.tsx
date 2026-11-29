@@ -10,7 +10,8 @@ import { HabitsScreen } from '@/src/features/habits/habits-screen';
 import { MyManagementScreen } from '@/src/features/management/my-management-screen';
 import { repeatHistory, repeatSummary } from '@/src/features/recurring/recurrence-model';
 import { seoulDate, shiftDay } from '@/src/features/home/home-calendar-model';
-import { RecordCompleteButton } from '@/src/ui/record-complete-button';
+import { LineIcon } from '@/src/ui/line-icon';
+import { HomeOverviewPanel } from '@/src/features/home/home-overview-panel';
 import { recordRowStyles } from '@/src/ui/record-row-styles';
 import { findWorklogReminderLinks } from '@/src/features/schedule/worklog-reminder-adapter';
 import { RepeatFromRecord } from '@/src/features/recurring/repeat-from-record';
@@ -26,9 +27,9 @@ import { CalendarSettings } from '@/src/features/settings/calendar-settings';
 import { CalendarExportPreview } from '@/src/features/calendar/calendar-export-preview';
 import { CaptureImportButton } from '@/src/features/capture/capture-import-button';
 import { captureChanges } from '@/src/features/capture/capture-runtime';
-import { firstNonEmptyTaskBucket, homeOverview, undatedReviews } from '@/src/features/home/home-overview';
-import { HomeReminderStatus } from '@/src/features/home/home-reminder-status';
-import { CompactReminderLabel, ScheduleReminderLabel } from '@/src/features/home/schedule-reminder-label';
+import { homeOverview, undatedReviews } from '@/src/features/home/home-overview';
+import { HomeReminderStatus, useReminderStatus } from '@/src/features/home/home-reminder-status';
+import { ScheduleReminderLabel } from '@/src/features/home/schedule-reminder-label';
 import { SubscriptionsScreen } from '@/src/features/subscriptions/subscriptions-screen';
 import { cancelAllSubscriptionReminders, reconcileSubscriptionReminderOwner } from '@/src/features/subscriptions/subscription-reminders';
 import { notificationResponseHandler } from '@/src/features/startup/notification-response-gate';
@@ -43,7 +44,7 @@ import { StatusBar } from 'expo-status-bar';
 import Constants from 'expo-constants';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { measureStartup } from '@/src/features/startup/startup-timing';
-import { ActivityIndicator, Alert, AppState, BackHandler, Button, KeyboardAvoidingView, Modal, Image, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, BackHandler, Button, KeyboardAvoidingView, Modal, Image, Linking, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -70,7 +71,7 @@ import { type BriefingNote, type BriefingSchedule, type BriefingTask, type Mobil
 import { getFreshAccessToken } from '@/src/platform/authenticated-access';
 import { usePlatform } from '@/src/providers/platform-provider';
 import type { PlatformSupabaseClient } from '@/src/platform/supabase';
-import { mobileTheme } from '@/src/ui/theme';
+import { homeControl, homePalette, mobileTheme, type HomePalette } from '@/src/ui/theme';
 
 const QUICK_VOICE_SPEECH_RECOGNITION = createExpoSpeechRecognitionAdapter();
 const APP_BUILD_INFO = appBuildInfo(Constants.expoConfig);
@@ -202,59 +203,46 @@ function taskNote(bucket: BriefingBucket, task: BriefingTask) {
   return '기한 없음';
 }
 
-function ReminderShortcut({ id, title, onPress, disabled = false }: { id?: string; title: string; onPress: () => void; disabled?: boolean }) {
-  return <CompactReminderLabel id={id} record title={title} onPress={onPress} disabled={disabled} />;
-}
+function HomeTaskRow({ bucket, task, palette, onOpen, onEdit, onDelete, onComplete, completing }: {
+  bucket: BriefingBucket; task: BriefingTask; palette: HomePalette; onOpen(): void;
+  onEdit?(): void; onDelete?(): void; onComplete?(): void; completing: boolean;
+}) {
+  const title = task.title || '제목 없는 업무';
+  const reminder = useReminderStatus(task.pageId, true);
+  const reserved = reminder.startsWith('이 기기 예약:');
+  const reminderWarning = task.dueTime && (reminder.includes('권한') || reminder.includes('확인 필요'));
 
+  function openActions() {
+    Alert.alert(title, undefined, [
+      { text: '닫기', style: 'cancel' },
+      ...(onEdit ? [{ text: '수정', onPress: onEdit }] : []),
+      ...(onDelete ? [{ text: '삭제', style: 'destructive' as const, onPress: onDelete }] : []),
+    ]);
+  }
 
-function HomeTaskRow(props: Parameters<typeof TaskRow>[0]) {
-  const [expanded, setExpanded] = useState(false);
-  return <View style={styles.homeTaskEntry}>
-    <View style={styles.homeTaskLine}>
-      <View style={styles.taskMain}>
-        <Pressable accessibilityRole="button" accessibilityLabel={`${props.task.title || '업무'} 관리 펼치기`} accessibilityState={{ expanded }} style={styles.homeTaskOpen} onPress={() => setExpanded(value => !value)}>
-          <Text style={styles.taskTitle}>{props.task.title || '제목 없는 업무'}</Text>
-          <Text style={styles.taskMeta}>{taskNote(props.bucket, props.task)}{props.task.dueTime ? ` · ${props.task.dueTime}` : ''}</Text>
-        </Pressable>
-        {props.task.pageId ? <View style={styles.homeTaskUtilities}>
-          <ReminderShortcut id={props.task.pageId} title={props.task.title || '업무'} onPress={props.onReminder} disabled={props.completing} />
-          {!props.task.pageId.startsWith('repeat:') && props.task.dueKey ? <CalendarExportPreview compact recordId={props.task.pageId} title={props.task.title || '업무'} /> : null}
+  return <View style={[styles.homeTaskEntry, { borderBottomColor: palette.line }]}>
+    {task.pageId && onComplete ? <Pressable accessibilityRole="checkbox" accessibilityLabel={`${title} 완료 처리`}
+      accessibilityState={{ checked: false, disabled: completing, busy: completing }}
+      disabled={completing} style={styles.iconTarget} onPress={onComplete}>
+      {completing ? <ActivityIndicator size="small" color={palette.accent} /> : <LineIcon name="checkBox" color={palette.muted} size={19} />}
+    </Pressable> : <View style={styles.homeTaskIndent} />}
+    <Pressable accessibilityRole="button" accessibilityLabel={`${title} 상세 보기`}
+      style={styles.homeTaskOpen} onPress={onOpen}>
+      <Text numberOfLines={2} style={[styles.homeTaskTitle, { color: palette.text }]}>{title}</Text>
+      <View style={styles.homeTaskMetaLine}>
+        <Text style={[styles.homeTaskMeta, { color: palette.muted }]}>
+          {task.dueTime ? `${task.dueTime}${bucket === 'today' ? '' : ' · ' + taskNote(bucket, task)}` : taskNote(bucket, task)}
+          {task.status && task.status !== '진행중' ? ` · ${task.status}` : ''}
+        </Text>
+        {reserved || reminderWarning ? <View accessible accessibilityLabel={reminder}>
+          <LineIcon name="bell" color={reminderWarning ? palette.sunday : palette.accent} size={14} />
         </View> : null}
       </View>
-      {props.task.pageId ? <View style={styles.taskActions}>
-        <View style={styles.taskMinorActions}>
-          {props.onEdit ? <Pressable accessibilityRole="button" accessibilityLabel={`${props.task.title || '업무'} 수정`} disabled={props.completing} style={styles.inlineEdit} onPress={props.onEdit}><Text style={styles.inlineEditText}>✏️</Text></Pressable> : null}
-          {props.onDelete ? <Pressable accessibilityRole="button" accessibilityLabel={`${props.task.title || '업무'} 삭제`} disabled={props.completing} style={styles.inlineDelete} onPress={props.onDelete}><Text style={styles.inlineDeleteText}>삭제</Text></Pressable> : null}
-        </View>
-        {props.onComplete ? <RecordCompleteButton label={`${props.task.title || '업무'} 완료 처리`} pending={props.completing} onPress={props.onComplete} /> : null}
-      </View> : null}
-    </View>
-    {expanded ? <TaskRow {...props} onComplete={undefined} onEdit={undefined} onDelete={undefined} hideShortcuts /> : null}
-  </View>;
-}
-
-function TaskRow({ bucket, task, onOpen, onReminder, onEdit, onDelete, onComplete, hideShortcuts = false, completing = false }: { bucket: BriefingBucket; task: BriefingTask; onOpen: () => void; onReminder: () => void; onEdit?: () => void; onDelete?: () => void; onComplete?: () => void; hideShortcuts?: boolean; completing?: boolean }) {
-  return <View style={styles.taskRow}>
-    <View style={styles.taskMain}>
-      <Pressable accessibilityRole="button" accessibilityLabel={`${task.title || '제목 없는 업무'} 상세 보기`} onPress={onOpen}>
-      <Text style={styles.taskTitle}>{task.title || '제목 없는 업무'}</Text>
-      <Text style={styles.taskMeta}>{taskNote(bucket, task)}{task.status ? ` · ${task.status}` : ''}</Text>
-      {task.nextAttentionAt ? <Text style={styles.taskMeta}>다시 확인할 업무</Text> : null}
-      {task.institution ? <Text style={styles.taskBadge}>{task.institution}</Text> : null}
-      {task.followUp && task.followUp !== task.title ? <Text style={styles.followUp}>↳ {task.followUp}</Text> : null}
-      </Pressable>
-      {!hideShortcuts ? <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 12, rowGap: 12, marginTop: 6 }}>
-      {task.pageId ? <ReminderShortcut id={task.pageId} title={task.title || '업무'} onPress={onReminder} disabled={completing} /> : null}
-      {task.pageId ? <CalendarExportPreview recordId={task.pageId} title={task.title || '업무'} /> : null}
-      </View> : null}
-    </View>
-    {task.pageId ? <View style={styles.taskActions}>
-      <View style={styles.taskMinorActions}>
-        {onEdit ? <Pressable accessibilityRole="button" accessibilityLabel={`${task.title || '업무'} 수정`} disabled={completing} style={styles.inlineEdit} onPress={onEdit}><Text style={styles.inlineEditText}>✏️</Text></Pressable> : null}
-        {onDelete ? <Pressable accessibilityRole="button" accessibilityLabel={`${task.title || '업무'} 삭제`} disabled={completing} style={styles.inlineDelete} onPress={onDelete}><Text style={styles.inlineDeleteText}>삭제</Text></Pressable> : null}
-      </View>
-      {onComplete ? <RecordCompleteButton label={`${task.title || '업무'} 완료 처리`} pending={completing} onPress={onComplete} /> : null}
-    </View> : null}
+    </Pressable>
+    {task.pageId && (onEdit || onDelete) ? <Pressable accessibilityRole="button" accessibilityLabel={`${title} 더보기`}
+      style={styles.iconTarget} disabled={completing} onPress={openActions}>
+      <LineIcon name="more" color={palette.muted} />
+    </Pressable> : null}
   </View>;
 }
 
@@ -299,9 +287,9 @@ function JournalScheduleRows({ schedules, empty }: { schedules?: BriefingSchedul
   </View>);
 }
 
-function ScheduleRows({ schedules, empty, onReminder }: { schedules?: BriefingSchedule[]; empty: string; onReminder(schedule: BriefingSchedule): void }) {
-  if (!schedules?.length) return <Text style={styles.emptyText}>{empty}</Text>;
-  return schedules.map((schedule, index) => <View key={schedule.scheduleId || `${schedule.title}-${index}`} style={styles.scheduleRow}><Text style={styles.scheduleDate}>{formatSchedule(schedule)}</Text><Text style={styles.taskTitle}>{schedule.title || '제목 없는 일정'}</Text>{schedule.location ? <Text style={styles.taskMeta}>{schedule.location}</Text> : null}{schedule.scheduleId ? <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 12, rowGap: 12, marginTop: 6 }}><ScheduleReminderLabel schedule={schedule} onPress={() => onReminder(schedule)} />{['confirmed', '확정'].includes(schedule.status || '') ? <CalendarExportPreview scheduleId={schedule.scheduleId} title={schedule.title || '일정'} startsAt={schedule.startsAt} allDay={schedule.allDay} dateKey={schedule.dateKey} /> : null}</View> : null}</View>);
+function ScheduleRows({ schedules, empty, onReminder, palette }: { schedules?: BriefingSchedule[]; empty: string; onReminder(schedule: BriefingSchedule): void; palette: HomePalette }) {
+  if (!schedules?.length) return <Text style={[styles.emptyText, { color: palette.muted }]}>{empty}</Text>;
+  return schedules.map((schedule, index) => <View key={schedule.scheduleId || `${schedule.title}-${index}`} style={styles.scheduleRow}><Text style={[styles.scheduleDate, { color: palette.accent }]}>{formatSchedule(schedule)}</Text><Text style={[styles.taskTitle, { color: palette.text }]}>{schedule.title || '제목 없는 일정'}</Text>{schedule.location ? <Text style={[styles.taskMeta, { color: palette.muted }]}>{schedule.location}</Text> : null}{schedule.scheduleId ? <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 12, rowGap: 12, marginTop: 6 }}><ScheduleReminderLabel schedule={schedule} onPress={() => onReminder(schedule)} />{['confirmed', '확정'].includes(schedule.status || '') ? <CalendarExportPreview scheduleId={schedule.scheduleId} title={schedule.title || '일정'} startsAt={schedule.startsAt} allDay={schedule.allDay} dateKey={schedule.dateKey} /> : null}</View> : null}</View>);
 }
 
 function AuthAction({ title, variant, disabled = false, onPress }: { title: string; variant: 'google' | 'primary'; disabled?: boolean; onPress: () => void }) {
@@ -354,13 +342,21 @@ const ANDROID_TOUCH_SMOKE_BRIEFING: MobileBriefing = {
   schedules: { today: [{ scheduleId: '22222222-2222-4222-8222-222222222222', title: '검수용 일정: 긴 제목 줄바꿈과 알림 버튼 확인', startsAt: `${seoulTodayKey()}T10:00:00+09:00`, status: 'confirmed' }], upcoming: [], total: 1 },
 };
 
-function HomeHeader({ onOpenRecordSearch, onOpenSettings, onOpenManagement }: { onOpenRecordSearch: () => void; onOpenSettings: () => void; onOpenManagement: () => void }) {
+function HomeHeader({ onOpenRecordSearch, onOpenSettings, palette }: {
+  onOpenRecordSearch(): void; onOpenSettings(): void; palette: HomePalette;
+}) {
   return <View style={styles.header}>
-    <View style={styles.headerTitleWrap}><Text style={styles.headerTitle}>업무수첩</Text></View>
+    <View style={styles.headerBrand}>
+      <Image accessible={false} source={require('../assets/icons/worklog-launcher-1024.png')} style={styles.headerMark} />
+      <Text accessibilityRole="header" style={[styles.headerTitle, { color: palette.text }]}>업무수첩</Text>
+    </View>
     <View style={styles.headerActions}>
-      <Pressable accessibilityRole="button" accessibilityLabel="내 관리 열기" accessibilityHint="정기지출, 반복업무, 습관" style={styles.headerButton} onPress={onOpenManagement}><Text style={styles.headerManagementText}>관리</Text></Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="과거 업무 검색" style={styles.headerButton} onPress={onOpenRecordSearch}><Text style={styles.headerButtonIcon}>⌕</Text></Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="설정 열기" style={styles.headerButton} onPress={onOpenSettings}><Text style={styles.headerButtonIcon}>⚙</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="과거 업무 검색" style={styles.iconTarget} onPress={onOpenRecordSearch}>
+        <LineIcon name="search" color={palette.text} size={22} />
+      </Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="설정 열기" style={styles.iconTarget} onPress={onOpenSettings}>
+        <LineIcon name="settings" color={palette.text} size={22} />
+      </Pressable>
     </View>
   </View>;
 }
@@ -374,6 +370,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
   const platform = usePlatform();
   const { error, authError, rememberedEmail, reload, clearAuthError, signIn, signUp, signInWithGoogle, signOut } = platform;
   const phase = platform.phase;
+  const dark = useColorScheme() === 'dark';
   const session = platform.session;
   const client = platform.client;
   const config = platform.config;
@@ -452,6 +449,13 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
     return () => { clearInterval(timer); subscription.remove(); };
   }, []);
   const [screen, applyScreen] = useState<AppScreen>(initialScreen);
+  const homeColors = homePalette(dark && screen === 'home');
+  const scrollRef = useRef<ScrollView>(null);
+  const agendaTop = useRef(0);
+  const agendaOffset = useRef(0);
+  const taskTop = useRef(0);
+  const [calendarTodayRevision, setCalendarTodayRevision] = useState(0);
+  const [meetingReturn, setMeetingReturn] = useState<'home' | 'settings'>('settings');
   const taejangAccess = useTaejangDailyReportAccess(
     phase === 'ready' && !androidTouchSmoke ? client : null, config, session?.user.id,
   );
@@ -476,10 +480,11 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
   }
   const [personalCalendarOpen, setPersonalCalendarOpen] = useState(false);
   const [personalCalendarDate, setPersonalCalendarDate] = useState<string | undefined>();
+  const [personalCalendarCreate, setPersonalCalendarCreate] = useState(false);
   const [homeCalendarRevision, setHomeCalendarRevision] = useState(0);
   const [homeScheduleCount, setHomeScheduleCount] = useState<number | null>(null);
   const [reminderTarget, setReminderTarget] = useState<ReminderTarget | null>(null);
-  const [savedReminder, setSavedReminder] = useState<{ target: ReminderTarget; message: string; startsAt?: string } | null>(null);
+  const [savedReminder, setSavedReminder] = useState<{ target: ReminderTarget; message: string; startsAt?: string; transient?: boolean; needsReview?: boolean } | null>(null);
   useEffect(() => { setReminderTarget(null); setSavedReminder(null); }, [session?.user.id]);
   const [taskReturn, setTaskReturn] = useState<'home' | 'work'>('home');
   const [selectedTask, setSelectedTask] = useState<{ bucket: BriefingBucket; task: BriefingTask } | null>(null);
@@ -538,6 +543,23 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
   const [searchReturn, setSearchReturn] = useState<AppScreen>('home');
   const [patchNotesExpanded, setPatchNotesExpanded] = useState(false);
   const [lastDirectSave, setLastDirectSave] = useState<DirectSaveFeedback | null>(null);
+  useEffect(() => {
+    if ((screen !== 'home' && screen !== 'work') || messageTone !== 'success' || !message) return;
+    const timer = setTimeout(() => {
+      setMessage(current => current === message ? '' : current);
+    }, 7500);
+    return () => clearTimeout(timer);
+  }, [screen, message, messageTone]);
+  useEffect(() => {
+    if (!savedReminder?.transient) return;
+    const timer = setTimeout(() => setSavedReminder(current => current === savedReminder ? null : current), 7500);
+    return () => clearTimeout(timer);
+  }, [savedReminder]);
+  useEffect(() => {
+    if (!undoTask || taskBusyId || reminderBusyId) return;
+    const timer = setTimeout(() => setUndoTask(current => current === undoTask ? null : current), 10000);
+    return () => clearTimeout(timer);
+  }, [undoTask, taskBusyId, reminderBusyId]);
 
   useEffect(() => { if (!email && rememberedEmail) setEmail(rememberedEmail); }, [email, rememberedEmail]);
   useEffect(() => {
@@ -602,6 +624,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
       if (quickVoiceNavigation.current) { warnPendingVoice(); return true; }
       if (screen === 'home') return false;
       if (screen === 'subscriptions') { setScreen(managementReturn); return true; }
+      if (screen === 'meeting') { setScreen(meetingReturn); return true; }
       if (screen === 'task') { setScreen(taskReturn); return true; }
       if (screen === 'journal') { setScreen(journalReturn); return true; }
       if (screen === 'recordSearch') { setScreen(searchReturn); return true; }
@@ -609,7 +632,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
       return true;
     });
     return () => subscription.remove();
-  }, [screen, managementReturn, taskReturn, journalReturn, searchReturn]);
+  }, [screen, managementReturn, meetingReturn, taskReturn, journalReturn, searchReturn]);
   useEffect(() => {
     if (!session || !client) return;
     let alive = true;
@@ -766,15 +789,21 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
       };
       let reminderWarning = '';
       let reminderMessage = '';
-      try { const results = wasRepeating ? [] : await synchronizeSavedScheduleReminders(saved, reminderGuard, client); reminderMessage = savedReminderMessage(results, saved.scheduleIds?.length || (saved.scheduleId ? 1 : 0)); }
+      let needsReview = false;
+      try {
+        const results = wasRepeating ? [] : await synchronizeSavedScheduleReminders(saved, reminderGuard, client);
+        const expected = saved.scheduleIds?.length || (saved.scheduleId ? 1 : 0);
+        reminderMessage = savedReminderMessage(results, expected);
+        needsReview = !wasRepeating && results.filter(result => result.action === 'scheduled').length < expected;
+      }
       catch (nextError) { reminderWarning = reminderFailureMessage(nextError); }
       if (!reminderGuard()) return;
-      setSavedReminder({ target: { recordId: feedback.recordId, scheduleId: saved.scheduleId, title: feedback.transcript }, message: reminderWarning || reminderMessage });
+      setSavedReminder({ target: { recordId: feedback.recordId, scheduleId: saved.scheduleId, title: feedback.transcript }, message: reminderWarning || reminderMessage, needsReview: Boolean(reminderWarning) || needsReview });
       // Permission guidance is post-save UI; its failure cannot undo a saved record.
       try { await maybeGuideExactAlarmPermission(Boolean(saved.scheduleId)); }
       catch (nextError) {
         reminderWarning = reminderFailureMessage(nextError);
-        setSavedReminder({ target: { recordId: feedback.recordId, scheduleId: saved.scheduleId, title: feedback.transcript }, message: reminderWarning });
+        setSavedReminder({ target: { recordId: feedback.recordId, scheduleId: saved.scheduleId, title: feedback.transcript }, message: reminderWarning, needsReview: true });
       }
       if (!reminderGuard()) return;
       // Clearing the local checkpoint is separate from the committed server
@@ -790,7 +819,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
       if (feedback.scheduleId) { setNotificationScheduleId(feedback.scheduleId); setScheduleFocusReason('created'); }
       const dueLabel = formatSavedDue(feedback.dueStart);
       showMessage(scheduleWarning || (feedback.scheduleCreated
-        ? `업무 저장 완료 · 일정 생성됨${dueLabel ? ` · ${dueLabel}` : ''}${reminderWarning ? ` · ${reminderWarning}` : ''}`
+        ? `업무 저장 완료 · 일정 생성 완료${dueLabel ? ` · ${dueLabel}` : ''}${reminderWarning ? ` · ${reminderWarning}` : ''}`
         : '업무 저장 완료'), scheduleWarning ? 'error' : 'success');
       setScreen('home');
       await refreshBriefing();
@@ -1359,7 +1388,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
   async function completeRepeat(task: BriefingTask) { const row=repeatRow(task); if(row&&await recurring.mutate(row.workRecordId,{op:'complete',key:row.key,originalDate:row.originalDate})) setRepeatUndo(row); }
 
   const reviewTasks = undatedReviews(briefing!);
-  const activeFilter = taskFilter && taskFilter !== 'undated' ? taskFilter : firstNonEmptyTaskBucket({ ...structure, undated: [] });
+  const activeFilter = taskFilter && taskFilter !== 'undated' ? taskFilter : 'today';
   const allSchedules = [...(briefing?.schedules?.today || []), ...(briefing?.schedules?.upcoming || [])];
   // Match feedback by the saved record, not by whichever notice happens to be
   // latest: Quick Voice and edited tasks must never be hidden by an old draft.
@@ -1367,12 +1396,32 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
     savedReminder?.target.recordId === lastDirectSave.recordId ? savedReminder : null;
 
   const showQuickVoice = screen === 'home' || screen === 'work';
+  function focusHomeTasks(bucket: 'today' | 'overdue') {
+    setTaskFilter(bucket);
+    if (bucket === 'overdue') setTaskFiltersExpanded(true);
+    scrollRef.current?.scrollTo({ y: taskTop.current, animated: true });
+  }
+  function focusTodayAgenda() {
+    setCalendarTodayRevision(value => value + 1);
+    scrollRef.current?.scrollTo({ y: agendaTop.current + agendaOffset.current, animated: true });
+  }
+  function openPersonalCalendar(day?: string, create = false) {
+    if (quickVoiceNavigation.current) { warnPendingVoice(); return; }
+    setPersonalCalendarDate(day);
+    setPersonalCalendarCreate(create);
+    setPersonalCalendarOpen(true);
+  }
 
-  return <HomeReminderStatus client={client} briefing={briefing} scope={session.user.id} refreshKey={`${screen}:${briefingNow}:${Boolean(reminderTarget)}`}><View style={[styles.page, { paddingTop: insets.top }]}><StatusBar style="dark" /><KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}><View style={styles.authenticatedShell}><View style={styles.contentPane}><ScrollView style={styles.contentScroll} contentContainerStyle={[styles.scroll, { paddingBottom: 16 }]} keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled"><HomeHeader onOpenRecordSearch={() => { setSearchReturn(screen === 'work' ? 'work' : 'home'); setScreen('recordSearch'); }} onOpenSettings={() => setScreen('settings')} onOpenManagement={()=>{setManagementReturn('home');setScreen('subscriptions');}} />
-    {savedReminder && !(screen === 'home' && matchingDirectReminder) ? <View style={styles.card}><Text accessibilityLiveRegion="polite">{savedReminder.message}</Text><Button title="🔔 이 기록의 알림 추가·확인" onPress={() => setReminderTarget(savedReminder.target)} /></View> : null}
-    {undoTask ? <View style={styles.undoBar}><Text style={styles.undoText}>{undoTask.title} 완료 처리</Text><Pressable accessibilityRole="button" disabled={Boolean(taskBusyId)} onPress={() => void undoCompletedTask()}><Text style={styles.undoAction}>실행 취소</Text></Pressable></View> : null}
+
+  return <HomeReminderStatus client={client} briefing={briefing} scope={session.user.id} refreshKey={`${screen}:${briefingNow}:${Boolean(reminderTarget)}`}><View style={[styles.page, { paddingTop: insets.top, backgroundColor: screen === 'home' ? homeColors.background : mobileTheme.colors.background }]}><StatusBar style={dark && screen === 'home' ? 'light' : 'dark'} /><KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}><View style={styles.authenticatedShell}><View style={styles.contentPane}><ScrollView ref={scrollRef} style={styles.contentScroll} contentContainerStyle={[styles.scroll, { paddingBottom: 16 }]}
+    refreshControl={screen === 'home' ? <RefreshControl refreshing={briefingBusy} onRefresh={() => void refreshBriefing()} tintColor={homeColors.accent} colors={[homeColors.accent]} /> : undefined}
+    keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled">
+    <HomeHeader palette={homeColors} onOpenRecordSearch={() => { setSearchReturn(screen === 'work' ? 'work' : 'home'); setScreen('recordSearch'); }}
+      onOpenSettings={() => setScreen('settings')} />
+    {savedReminder && !savedReminder.transient && !(screen === 'home' && matchingDirectReminder) ? <View style={[styles.card, { backgroundColor: homeColors.surface }]}><Text accessibilityLiveRegion="polite" style={{ color: homeColors.text }}>{savedReminder.message}</Text><View style={styles.statusActions}><Button title="이 기록의 알림 추가·확인" onPress={() => setReminderTarget(savedReminder.target)} /><Button title="닫기" onPress={() => setSavedReminder(null)} /></View></View> : null}
+    {undoTask && screen !== 'home' ? <View style={styles.undoBar}><Text style={styles.undoText}>{undoTask.title} 완료 처리</Text><Pressable accessibilityRole="button" disabled={Boolean(taskBusyId)} onPress={() => void undoCompletedTask()}><Text style={styles.undoAction}>실행 취소</Text></Pressable></View> : null}
       {undoNote ? <View style={styles.undoBar}><Text style={styles.undoText}>메모를 완료했습니다. 기록은 업무일지에 남습니다.</Text><Pressable accessibilityRole="button" disabled={Boolean(noteBusyId)} onPress={() => void undoAcknowledgedNote()}><Text style={styles.undoAction}>실행 취소</Text></Pressable></View> : null}
-    {screen === 'work' && message ? <Text accessibilityLiveRegion="polite" style={[styles.messageInline, messageTone === 'error' ? styles.messageError : styles.messageInfo]}>{message}</Text> : null}
+    {screen === 'work' && message && messageTone !== 'success' ? <Text accessibilityLiveRegion="polite" style={[styles.messageInline, messageTone === 'error' ? styles.messageError : styles.messageInfo]}>{message}</Text> : null}
     {screen === 'taejang' && canOpenTaejang ? <View style={{ gap: mobileTheme.spacing.control }}>
       <Text accessibilityRole="header" style={workspaceStyles.title}>태장</Text>
       <TaejangMenuGrid>
@@ -1392,11 +1441,11 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
         setScreen('task');
       }} /> : null}
     {screen === 'home' ? <>
-      <MeetingRecordingBanner onOpen={() => setScreen('meeting')} />
-      {lastDirectSave ? <View style={styles.saveFeedback}>
-        <View style={styles.saveFeedbackHead}><View><Text style={styles.saveFeedbackEyebrow}>직접 입력 저장 결과</Text><Text style={styles.saveFeedbackTitle}>{lastDirectSave.scheduleWarning ? '⚠️ 날짜·시간 확인 필요' : '✅ 업무 저장 완료'}</Text></View><Pressable accessibilityRole="button" accessibilityLabel="직접 입력 저장 결과 닫기" onPress={() => { if (matchingDirectReminder) setSavedReminder(null); setLastDirectSave(null); }}><Text style={styles.saveFeedbackClose}>닫기</Text></Pressable></View>
+      <MeetingRecordingBanner onOpen={() => { setMeetingReturn('home'); setScreen('meeting'); }} />
+      {lastDirectSave && (lastDirectSave.scheduleWarning || matchingDirectReminder?.needsReview) ? <View style={styles.saveFeedback}>
+        <View style={styles.saveFeedbackHead}><View><Text style={styles.saveFeedbackEyebrow}>직접 입력 저장 결과</Text><Text style={styles.saveFeedbackTitle}>{lastDirectSave.scheduleWarning ? '날짜·시간 확인 필요' : lastDirectSave.scheduleCreated ? '일정 생성 완료' : '업무 저장 완료'}</Text></View><Pressable accessibilityRole="button" accessibilityLabel="직접 입력 저장 결과 닫기" onPress={() => { if (matchingDirectReminder) setSavedReminder(null); setLastDirectSave(null); }}><Text style={styles.saveFeedbackClose}>닫기</Text></Pressable></View>
         <Text style={styles.saveFeedbackText}>{lastDirectSave.transcript}</Text>
-        {lastDirectSave.scheduleWarning ? <Text style={styles.errorText}>{lastDirectSave.scheduleWarning}</Text> : lastDirectSave.scheduleCreated ? <Text style={styles.saveFeedbackSchedule}>📅 일정 생성 완료{formatSavedDue(lastDirectSave.dueStart) ? ` · ${formatSavedDue(lastDirectSave.dueStart)}` : ''}</Text> : <Text style={styles.saveFeedbackMeta}>일정으로 해석된 날짜·시간은 없습니다.</Text>}
+        {lastDirectSave.scheduleWarning ? <Text style={styles.errorText}>{lastDirectSave.scheduleWarning}</Text> : null}
         {matchingDirectReminder ? <View style={styles.saveFeedbackReminder}>
           <Text accessibilityLiveRegion="polite" style={styles.saveFeedbackMeta}>{matchingDirectReminder.message}</Text>
           <Pressable accessibilityRole="button" accessibilityLabel="방금 저장한 기록 알림 확인" style={styles.saveFeedbackReminderAction} onPress={() => setReminderTarget(matchingDirectReminder.target)}>
@@ -1405,41 +1454,44 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
         </View> : null}
       </View> : null}
 
-      <View style={styles.homeHeading}>
-        <View style={styles.sectionHead}><Text style={styles.homeDate}>{formatJournalDate(briefing?.today || seoulTodayKey()).replace(/^\d{4}년\s*/, '')}</Text><Pressable accessibilityRole="button" accessibilityLabel="홈 새로고침" style={styles.homeRefresh} onPress={() => void refreshBriefing()}><Text style={styles.linkText}>{briefingBusy ? '갱신 중…' : '새로고침'}</Text></Pressable></View>
-        {briefing ? <Text style={styles.homeSummary}>오늘 마감 {structure.today.length} · 일정 {config?.dataSchema === 'worklog' ? homeScheduleCount ?? '—' : briefing.schedules?.today?.length || 0} · <Text style={structure.overdue.length ? styles.homeOverdue : undefined}>기한 지남 {structure.overdue.length}</Text></Text> : null}
-        {briefingInfo ? <View accessibilityLiveRegion="polite">{briefingInfo.warnings.map(warning => <Text key={warning} style={styles.errorText}>{warning}</Text>)}</View> : null}
-        {briefingBusy && !briefing ? <View style={styles.loadingInline}><ActivityIndicator /><Text style={styles.statusText}>오늘 업무를 불러오는 중입니다.</Text></View> : null}
-        {briefingError ? <View style={styles.errorPanel}><Text style={styles.errorText}>{briefingError}</Text><Button title="다시 시도" onPress={() => void refreshBriefing()} /></View> : null}
+      <HomeOverviewPanel date={formatJournalDate(briefing?.today || seoulTodayKey()).replace(/^\d{4}년\s*/, '')}
+        tasks={structure.today.length} schedules={config?.dataSchema === 'worklog' ? homeScheduleCount : (briefing?.schedules?.today?.length || 0)}
+        overdue={structure.overdue.length} palette={homeColors} showTasks={() => focusHomeTasks('today')}
+        showOverdue={() => focusHomeTasks('overdue')} showSchedules={focusTodayAgenda} />
+      {briefingInfo?.warnings.length ? <View accessibilityLiveRegion="polite">
+        {briefingInfo.warnings.map(warning => <Text key={warning} style={[styles.helpText, { color: homeColors.muted }]}>{warning}</Text>)}
+      </View> : null}
+      {briefingError ? <View style={styles.errorPanel}><Text style={styles.errorText}>{briefingError}</Text><Button title="다시 시도" onPress={() => void refreshBriefing()} /></View> : null}
+
+      <View onLayout={event => { agendaTop.current = event.nativeEvent.layout.y; }}>
+        <HomeCalendar palette={homeColors} todayRevision={calendarTodayRevision}
+          onAgendaLayout={y => { agendaOffset.current = y; }} repeatingWorks={recurring.works}
+          onOpenRepeating={(id,date) => setRepeatDetail({ workId: id.split(':')[1], focusDate: date })}
+          key={`home-calendar:${session.user.id}`} today={briefing?.today || seoulTodayKey()}
+          revision={homeCalendarRevision} fallback={allSchedules} focusId={notificationScheduleId}
+          focusDate={(savedReminder?.target.scheduleId === notificationScheduleId ? savedReminder?.startsAt : undefined)
+            || allSchedules.find(s => s.scheduleId === notificationScheduleId)?.startsAt
+            || (lastDirectSave?.scheduleId === notificationScheduleId ? lastDirectSave?.dueStart : undefined)}
+          onTodayCount={setHomeScheduleCount} onOpenCalendar={openPersonalCalendar}
+          renderSchedule={schedule => <View>
+            {schedule.scheduleId === notificationScheduleId ? <Text style={[styles.helpText, { color: homeColors.muted }]}>{scheduleFocusReason === 'created' ? '방금 생성된 일정' : '알림에서 연 일정'}</Text> : null}
+            <ScheduleRows palette={homeColors} key={`${briefingNow}:${Boolean(reminderTarget)}`} schedules={[schedule]} empty="일정을 확인해주세요." onReminder={item => setReminderTarget({ scheduleId: item.scheduleId, title: item.title || '일정' })} />
+          </View>} />
       </View>
-      <HomeCalendar repeatingWorks={recurring.works} onOpenRepeating={(id,date)=>{const parts=id.split(':');setRepeatDetail({workId:parts[1],focusDate:date});}} key={`home-calendar:${session.user.id}`} today={briefing?.today || seoulTodayKey()} revision={homeCalendarRevision} fallback={allSchedules} focusId={notificationScheduleId}
-        focusDate={(savedReminder?.target.scheduleId === notificationScheduleId ? savedReminder?.startsAt : undefined)
-          || allSchedules.find(s => s.scheduleId === notificationScheduleId)?.startsAt
-          || (lastDirectSave?.scheduleId === notificationScheduleId ? lastDirectSave?.dueStart : undefined)} onTodayCount={setHomeScheduleCount}
-        onOpenCalendar={day => { if (quickVoiceNavigation.current) { warnPendingVoice(); return; } setPersonalCalendarDate(day); setPersonalCalendarOpen(true); }}
-        onReminderOptions={() => Alert.alert('일정 알림', '이 기기 기준 · 알림 표시 도움말\n일정을 누르면 개별 알림의 예약 상태와 시간을 확인할 수 있습니다.', [
-          { text: '닫기', style: 'cancel' },
-          { text: '알림 설정', onPress: () => setScreen('reminderSettings') },
-        ])}
-        renderSchedule={schedule => <View>
-          {schedule.scheduleId === notificationScheduleId ? <Text style={styles.helpText}>{scheduleFocusReason === 'created' ? '방금 생성된 일정' : '알림에서 연 일정'}</Text> : null}
-          <ScheduleRows key={`${briefingNow}:${Boolean(reminderTarget)}`} schedules={[schedule]} empty="일정을 확인해주세요." onReminder={item => setReminderTarget({ scheduleId: item.scheduleId, title: item.title || '일정' })} />
-        </View>} />
 
       {briefing ? briefingBuckets.filter(bucket => bucket.key !== 'undated' && bucket.key === activeFilter).map((bucket) => {
         const tasks = structure[bucket.key] || [];
         const expanded = expandedBuckets[bucket.key] === true;
         const visibleTasks = expanded ? tasks : tasks.slice(0, 3);
         const extra = Math.max(0, tasks.length - 3);
-        return <View key={bucket.key} style={styles.homeTaskCard}>
-          <View style={styles.briefingSectionHead}><Text style={styles.briefingSectionTitle}>{bucket.key === 'today' ? '오늘 마감' : bucket.label}</Text><Pressable accessibilityRole="button" accessibilityState={{ expanded: taskFiltersExpanded }} style={styles.homeRefresh} onPress={() => setTaskFiltersExpanded(value => !value)}><Text style={styles.linkText}>{taskFiltersExpanded ? '접기' : '전체 보기 ›'}</Text></Pressable></View>
-          {taskFiltersExpanded ? <View style={styles.homeFilters}>{briefingBuckets.filter(bucket => bucket.key !== 'undated').map(bucket => <Pressable key={bucket.key} accessibilityRole="button" accessibilityState={{ selected: activeFilter === bucket.key }} style={[styles.homeFilter, activeFilter === bucket.key ? styles.homeFilterActive : null]} onPress={() => setTaskFilter(bucket.key)}><Text>{bucket.label} {structure[bucket.key].length}</Text></Pressable>)}</View> : null}
-          {tasks.length ? visibleTasks.map((task, index) => <View key={task.pageId || `${bucket.key}-${index}`}>
-            <HomeTaskRow bucket={bucket.key} task={task} onOpen={() => { if(repeatRow(task)){openRepeat(task);return;} setTaskReturn('home'); setSelectedTask({ bucket: bucket.key, task }); setScreen('task'); }} onReminder={() => repeatRow(task)?openRepeat(task):setReminderTarget({ recordId: task.pageId, title: task.title || '업무' })} onEdit={() => repeatRow(task)?openRepeat(task):void openTaskEditor(task)} onDelete={repeatRow(task)?undefined:() => task.pageId ? confirmDeleteRecord(task.pageId, task.title || '업무', 'task') : undefined} onComplete={() => repeatRow(task)?void completeRepeat(task):void completeTaskInline(task)} completing={taskBusyId === task.pageId || (recurring.busy && !!repeatRow(task))} />
-          </View>) : <Text style={styles.emptyText}>{bucket.key === 'today' ? '오늘 마감할 업무가 없습니다.' : '이 기한의 업무가 없습니다.'}</Text>}
+        return <View key={bucket.key} onLayout={event => { taskTop.current = event.nativeEvent.layout.y; }} style={styles.homeTaskSection}>
+          <View style={styles.briefingSectionHead}><Text accessibilityRole="header" style={[styles.homeSectionTitle, { color: homeColors.text }]}>{bucket.key === 'today' ? '오늘 마감' : bucket.label}</Text><Pressable accessibilityRole="button" accessibilityState={{ expanded: taskFiltersExpanded }} style={styles.homeRefresh} onPress={() => setTaskFiltersExpanded(value => !value)}><Text style={[styles.linkText, { color: homeColors.accent }]}>{taskFiltersExpanded ? '필터 닫기' : '다른 기한'}</Text></Pressable></View>
+          {taskFiltersExpanded ? <View style={styles.homeFilters}>{briefingBuckets.filter(bucket => bucket.key !== 'undated').map(bucket => <Pressable key={bucket.key} accessibilityRole="button" accessibilityState={{ selected: activeFilter === bucket.key }} style={[styles.homeFilter, { borderColor: homeColors.line, backgroundColor: homeColors.surface }, activeFilter === bucket.key && [styles.homeFilterActive, { borderColor: homeColors.accent, backgroundColor: homeColors.selected }]]} onPress={() => setTaskFilter(bucket.key)}><Text style={{ color: homeColors.text }}>{bucket.label} {structure[bucket.key].length}</Text></Pressable>)}</View> : null}
+          {tasks.length ? <View style={[styles.homeTaskList, { backgroundColor: homeColors.surface }]}>
+            {visibleTasks.map((task, index) => <HomeTaskRow key={task.pageId || `${bucket.key}-${index}`} palette={homeColors} bucket={bucket.key} task={task} onOpen={() => { if(repeatRow(task)){openRepeat(task);return;} setTaskReturn('home'); setSelectedTask({ bucket: bucket.key, task }); setScreen('task'); }} onEdit={() => repeatRow(task)?openRepeat(task):void openTaskEditor(task)} onDelete={repeatRow(task)?undefined:() => task.pageId ? confirmDeleteRecord(task.pageId, task.title || '업무', 'task') : undefined} onComplete={() => repeatRow(task)?void completeRepeat(task):void completeTaskInline(task)} completing={taskBusyId === task.pageId || (recurring.busy && !!repeatRow(task))} />)}
+          </View> : <Text style={[styles.emptyText, { color: homeColors.muted }]}>{bucket.key === 'today' ? '오늘 마감할 업무가 없습니다.' : '이 기한의 업무가 없습니다.'}</Text>}
           {extra ? <Pressable accessibilityRole="button" accessibilityLabel={expanded ? `${bucket.label} 접기` : `${bucket.label} ${extra}개 더 보기`} style={styles.moreButton} onPress={() => setExpandedBuckets((value) => ({ ...value, [bucket.key]: !expanded }))}><Text style={styles.moreButtonText}>{expanded ? '접기' : `${extra}개 더 보기`}</Text></Pressable> : null}
-          {bucket.key !== 'overdue' && structure.overdue.length ? <Pressable accessibilityRole="button" style={styles.homeRefresh} onPress={() => { setTaskFilter('overdue'); setTaskFiltersExpanded(true); }}><Text style={styles.helpText}>기한 지난 업무 {structure.overdue.length}건 ›</Text></Pressable> : null}
-          {!tasks.length && structure.upcoming.length ? <Text style={styles.helpText}>다가오는 업무 {structure.upcoming.length}건</Text> : null}
+          {!tasks.length && structure.upcoming.length ? <Text style={[styles.helpText, { color: homeColors.muted }]}>다가오는 업무 {structure.upcoming.length}건</Text> : null}
         </View>;
       }) : null}
 
@@ -1463,11 +1515,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
       {undoPostpone ? <View style={styles.undoBar}><Text style={styles.undoText}>{undoPostpone.title} 미루기</Text><Pressable accessibilityRole="button" disabled={Boolean(reminderBusyId)} onPress={() => void undoPostponedTask()}><Text style={styles.undoAction}>실행 취소</Text></Pressable></View> : null}
       {undoAttention ? <View style={styles.undoBar}><Text style={styles.undoText}>{undoAttention.title} 다시 알림</Text><Pressable accessibilityRole="button" disabled={Boolean(reminderBusyId)} onPress={() => void undoTaskAttention()}><Text style={styles.undoAction}>실행 취소</Text></Pressable></View> : null}
 
-      <Pressable accessibilityRole="button" accessibilityLabel="전체 업무 보기" accessibilityHint="업무 · 메모 · 일정 중 할 일과 메모 관리" style={styles.homeRefresh} onPress={() => { setWorkDestination(null); setScreen('work'); }}><Text style={styles.linkText}>전체 업무 ›</Text></Pressable>
-      {config?.dataSchema === 'worklog' ? <Pressable accessibilityRole="button" style={styles.homeRefresh} onPress={() => { if (quickVoiceNavigation.current) { warnPendingVoice(); return; } setPersonalCalendarDate(undefined); setPersonalCalendarOpen(true); }}><Text style={styles.linkText}>내 캘린더 · 일정 등록 ›</Text></Pressable> : null}
-
-
-      {message ? <Text style={[styles.message, messageTone === 'error' ? styles.messageError : messageTone === 'info' ? styles.messageInfo : null]}>{message}</Text> : null}
+      {message && messageTone !== 'success' ? <Text style={[styles.message, messageTone === 'error' ? styles.messageError : styles.messageInfo]}>{message}</Text> : null}
       {message === NETWORK_CONNECTION_MESSAGE ? <Button title="연결 다시 확인" disabled={busy} onPress={() => { clearMessage(); void refreshBriefing(); }} /> : null}
     </> : null}
 
@@ -1505,6 +1553,8 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
           <Text style={styles.statusButtonText}>{status}</Text>
         </Pressable>)}</View>
         <Button title="알림 설정" onPress={() => setReminderTarget({ recordId: selectedTask.task.pageId, title: selectedTask.task.title || '업무' })} />
+        {selectedTask.task.pageId && selectedTask.task.dueKey ? <CalendarExportPreview recordId={selectedTask.task.pageId}
+          title={selectedTask.task.title || '업무'} onOpenSettings={() => setScreen('settings')} /> : null}
       </> : null}
       <TaskReminderActions busy={reminderBusyId === selectedTask.task.pageId}
         hasAttention={Boolean(selectedTask.task.nextAttentionAt)}
@@ -1515,10 +1565,11 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
     </View> : null}
 
     {screen === 'input' ? <View style={styles.card}><PanelHead eyebrow="새 기록" title="직접 입력" onClose={() => setScreen('home')} /><ManualWorkInput value={manualInput} busy={busy || !manualDraftLoaded} onChange={(value) => { manualDraftEdited.current = true; manualDraftEpoch.current += 1; setManualInput(value); setManualDraftNotice(''); }} onSave={() => void persistDraft()}><RepeatOptions value={repeatRule} anchor={manualInput.dueDate} disabled={busy || !manualDraftLoaded} onChange={rule=>{manualDraftEdited.current=true;manualDraftEpoch.current++;setRepeatRule(rule);}}/></ManualWorkInput>{!manualDraftLoaded ? <Text style={styles.meta}>작성 중이던 기기 초안을 확인하는 중입니다.</Text> : null}{manualDraftNotice ? <Text style={styles.meta}>{manualDraftNotice}</Text> : null}{message ? <Text style={[styles.messageInline, messageTone === 'error' ? styles.messageError : messageTone === 'info' ? styles.messageInfo : null]}>{message}</Text> : null}</View> : null}
-    {screen === 'meeting' ? <View style={styles.panel}><PanelHead eyebrow="장시간 녹음" title="회의 녹음" onClose={() => setScreen('home')} /><VoiceRecorderCard mode="meeting" /></View> : null}
+    {screen === 'meeting' ? <View style={styles.panel}><PanelHead eyebrow="장시간 녹음" title="회의 녹음" onClose={() => setScreen(meetingReturn)} /><VoiceRecorderCard mode="meeting" /></View> : null}
     {screen === 'settings' ? <View style={styles.settingsPanel}>
       <PanelHead eyebrow="내 업무공간" title="설정" onClose={() => setScreen('home')} />
-      <SettingsGroup title="기록">
+      <SettingsGroup title="기록 도구">
+        <SettingsMenuItem title="회의 녹음" description="장시간 녹음 · 베타" onPress={() => { setMeetingReturn('settings'); setScreen('meeting'); }} />
         <SettingsMenuItem title="업무일지" accessibilityLabel="업무일지 열기" onPress={openJournal} />
         <SettingsMenuItem title="과거 업무 검색" onPress={() => setScreen('recordSearch')} />
       </SettingsGroup>
@@ -1530,6 +1581,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
       </SettingsGroup>
       <SettingsGroup title="외부 연결">
         <CalendarSettings />
+        {config?.dataSchema === 'worklog' ? <SettingsMenuItem title="내 캘린더" onPress={() => openPersonalCalendar()} /> : null}
       </SettingsGroup>
       <SettingsGroup title="앱 정보">
         <SettingsMenuItem title="업데이트·패치노트" onPress={() => { setPatchNotesExpanded(false); setScreen('patchNotes'); }} />
@@ -1556,9 +1608,15 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
     {screen === 'reminderSettings' ? <View style={styles.panel}><PanelHead eyebrow="설정" title="알림·리마인더" onClose={() => setScreen('settings')} /><ReminderSettings /></View> : null}
     {screen === 'patchNotes' ? <View style={styles.card}><PanelHead eyebrow="업데이트" title="패치노트" onClose={() => setScreen('settings')} /><Text style={styles.helpText}>{APP_BUILD_INFO.help}</Text><Text style={styles.body}>이 앱에 포함된 변경사항입니다. 최근 3건부터 확인할 수 있습니다.</Text>{MOBILE_PATCH_NOTES.slice(0, patchNotesExpanded ? undefined : 3).map((note) => <View key={`${note.date}-${note.title}`} style={styles.detailSection}><Text style={styles.meta}>{note.date}</Text><Text style={styles.detailTitle}>{note.title}</Text><Text style={styles.body}>{note.summary}</Text>{note.items.map((item) => <Text key={item} style={styles.patchNoteItem}>• {item}</Text>)}</View>)}{MOBILE_PATCH_NOTES.length > 3 ? <Pressable accessibilityRole="button" accessibilityLabel={patchNotesExpanded ? '이전 업데이트 접기' : `이전 업데이트 ${MOBILE_PATCH_NOTES.length - 3}건 더 보기`} style={styles.moreButton} onPress={() => setPatchNotesExpanded(value => !value)}><Text style={styles.moreButtonText}>{patchNotesExpanded ? '이전 업데이트 접기' : `이전 업데이트 ${MOBILE_PATCH_NOTES.length - 3}건 더 보기`}</Text></Pressable> : null}</View> : null}
   </ScrollView>
-  {showQuickVoice ? <View pointerEvents="box-none" style={styles.quickVoiceFooter}>
+  {(screen === 'home' || screen === 'work') && ((screen === 'home' && undoTask) || (message && messageTone === 'success') || savedReminder?.transient) ? <View style={styles.homeSnack} accessibilityLiveRegion="polite">
+    <Text style={styles.undoText} numberOfLines={2}>{screen === 'home' && undoTask ? `${undoTask.title} 완료` : (messageTone === 'success' && message) || savedReminder?.message}</Text>
+    {screen === 'home' && undoTask ? <Pressable accessibilityRole="button" disabled={Boolean(taskBusyId)} style={styles.snackAction} onPress={() => void undoCompletedTask()}>
+      <Text style={styles.undoAction}>실행 취소</Text>
+    </Pressable> : <Pressable accessibilityRole="button" accessibilityLabel="저장 안내 닫기" style={styles.iconTarget} onPress={() => { clearMessage(); if (savedReminder?.transient) setSavedReminder(null); }}><LineIcon name="close" color="#fff" size={16} /></Pressable>}
+  </View> : null}
+  {showQuickVoice ? <View pointerEvents="box-none" style={[styles.quickVoiceFooter, { backgroundColor: homeColors.surface, borderTopColor: homeColors.line }]}>
     <ScrollView bounces={false} keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }}>
-    <VoiceRecorderCard mode="quick" embedded onOpenMeetingRecording={() => setScreen('meeting')} renderPhotoAction={disabled => <CaptureImportButton compact disabled={disabled} label="사진 가져오기" />} navigationGuard={quickVoiceNavigation} onOpenWorklogInput={(recognizedText) => {
+    <VoiceRecorderCard mode="quick" embedded palette={homeColors} renderPhotoAction={disabled => <CaptureImportButton compact disabled={disabled} label="사진 가져오기" palette={homeColors} />} navigationGuard={quickVoiceNavigation} onOpenWorklogInput={(recognizedText) => {
       const recovered = recognizedText?.trim() || '';
       if (recovered) setManualInput((current) => current.transcript.trim() ? current : { ...current, transcript: recovered });
       setScreen('input');
@@ -1572,11 +1630,14 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
         const saved = await saveWorklog(await getFreshAccessToken(client), transcript, { ...options, sourceType: 'voice' });
         const scheduleCount = saved.scheduleIds?.length || (saved.scheduleId ? 1 : 0);
         let reminderMessage: string;
+        let needsReview = Boolean(saved.scheduleDetected && !saved.scheduleCreated);
         try {
           const results = await synchronizeSavedScheduleReminders(saved, reminderGuard, client);
           reminderMessage = savedReminderMessage(results, scheduleCount);
+          needsReview ||= results.filter(result => result.action === 'scheduled').length < scheduleCount;
         } catch (nextError) {
           reminderMessage = reminderFailureMessage(nextError);
+          needsReview = true;
         }
         if (scheduleCount) reminderMessage = `일정은 캘린더에서 확인해주세요. ${reminderMessage}`;
         else if (saved.scheduleDetected) reminderMessage = `기록은 업무 탭에서 확인해주세요. ${reminderMessage}`;
@@ -1586,7 +1647,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
           if (folderMessage) reminderMessage = `${folderMessage} ${reminderMessage}`;
         }
         if (reminderGuard()) {
-          setSavedReminder({ target: { recordId: saved.dataCoreWorkRecordId || saved.pageId, scheduleId: saved.scheduleId, title: saved.cleanTranscript || transcript }, message: reminderMessage });
+          setSavedReminder({ target: { recordId: saved.dataCoreWorkRecordId || saved.pageId, scheduleId: saved.scheduleId, title: saved.cleanTranscript || transcript }, message: reminderMessage, transient: !needsReview });
           if (saved.scheduleId) {
             setNotificationScheduleId(saved.scheduleId);
             setScheduleFocusReason('created');
@@ -1599,14 +1660,24 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
     </ScrollView>
   </View> : null}
   </View>
-  <View style={[styles.bottomTabs, { paddingBottom: Math.max(insets.bottom, 8) }]}>
-    {(canOpenTaejang ? [...primaryTabs, taejangTab] : primaryTabs).map(tab => <Pressable key={tab.key} accessibilityRole="tab" accessibilityLabel={tab.label} accessibilityState={{ selected: screen === tab.key }} style={styles.bottomTab} onPress={() => setScreen(tab.key)}><Text style={[styles.bottomTabText, screen === tab.key && styles.bottomTabSelected]}>{tab.label}</Text><View style={[styles.tabIndicator, screen === tab.key && styles.tabIndicatorSelected]} /></Pressable>)}
+  <View style={[styles.bottomTabs, { paddingBottom: Math.max(insets.bottom, 6), backgroundColor: homeColors.surface, borderTopColor: homeColors.line }]}>
+    {(canOpenTaejang ? [...primaryTabs, taejangTab] : primaryTabs).map(tab => {
+      const active = screen === tab.key;
+      const color = active ? homeColors.accent : homeColors.muted;
+      return <Pressable key={tab.key} accessibilityRole="tab" accessibilityLabel={tab.label}
+        accessibilityState={{ selected: active }} style={styles.bottomTab} onPress={() => setScreen(tab.key)}>
+        <View style={[styles.tabIcon, active && { backgroundColor: homeColors.selected }]}>
+          <LineIcon name={tab.key} color={color} size={21} />
+        </View>
+        <Text style={[styles.bottomTabText, { color }, active && styles.bottomTabSelected]}>{tab.label}</Text>
+      </Pressable>;
+    })}
   </View>
     {client && reminderTarget ? <WorklogReminderSheet key={`${session.user.id}:${reminderTarget.scheduleId || reminderTarget.recordId}`} client={client} target={reminderTarget} onClose={() => setReminderTarget(null)} /> : null}
   {repeatCreating && editTaskId ? <Modal visible animationType="slide" onRequestClose={()=>setRepeatCreating(false)}><ScrollView contentContainerStyle={[styles.scroll,{paddingTop:insets.top+16,paddingBottom:insets.bottom+24}]}><PanelHead eyebrow="기존 업무" title="반복 설정" onClose={()=>setRepeatCreating(false)}/><RepeatFromRecord initial={{transcript:editTitle,dueDate:editDate||seoulTodayKey(),dueTime:editTime}} busy={recurring.busy} onSave={async revision=>{try{const guard=reminderSessionEpoch.capture();const links=await findWorklogReminderLinks(client!,[editTaskId],guard);if(!guard()||repeatCreateTarget.current!==editTaskId)return false;if(await recurring.mutate(editTaskId,{op:'create',revision:{...revision,sourceScheduleIds:[...new Set(links[editTaskId]||[])].sort()}})){setRepeatCreating(false);setEditTaskId(null);return true;}}catch{showMessage('연결된 일정 확인 필요 · 입력을 유지했습니다. 다시 시도해주세요.','error');}return false;}}/>{recurring.error?<Text style={styles.errorText}>{recurring.error}</Text>:null}</ScrollView></Modal> : null}
   {repeatDetail && recurring.loaded && !recurring.works.some(w=>w.workRecordId===repeatDetail.workId)?<Modal visible onRequestClose={()=>setRepeatDetail(null)}><View style={[styles.scroll,{paddingTop:insets.top+24}]}><Text style={styles.body}>반복 업무를 찾지 못했거나 접근할 수 없습니다.</Text><Button title="닫기" onPress={()=>setRepeatDetail(null)}/></View></Modal>:null}
   {repeatDetail && recurring.works.some(w=>w.workRecordId===repeatDetail.workId) ? <Modal visible animationType="slide" onRequestClose={()=>setRepeatDetail(null)}><ScrollView contentContainerStyle={[styles.scroll,{paddingTop:insets.top+16,paddingBottom:insets.bottom+24}]}><RecurringDetail key={repeatDetail.workId} work={recurring.works.find(w=>w.workRecordId===repeatDetail.workId)!} today={seoulTodayKey()} busy={recurring.busy} selected={repeatDetail.row} focusDate={repeatDetail.focusDate} onClose={()=>setRepeatDetail(null)} onMutate={command=>recurring.mutate(repeatDetail.workId,command)}/>{recurring.error?<Text style={styles.errorText}>{recurring.error}</Text>:null}</ScrollView></Modal> : null}
-  {personalCalendarOpen && config?.dataSchema === 'worklog' ? <PersonalCalendarSheet repeatingWorks={recurring.works} onOpenRepeating={(id,date)=>{setPersonalCalendarOpen(false);setRepeatDetail({workId:id.split(':')[1],focusDate:date});}} key={session.user.id} initialDate={personalCalendarDate} onClose={() => setPersonalCalendarOpen(false)} onSaved={() => { void refreshBriefing(); }} /> : null}
+  {personalCalendarOpen && config?.dataSchema === 'worklog' ? <PersonalCalendarSheet repeatingWorks={recurring.works} onOpenRepeating={(id,date)=>{setPersonalCalendarOpen(false);setRepeatDetail({workId:id.split(':')[1],focusDate:date});}} key={session.user.id} initialDate={personalCalendarDate} startInDraft={personalCalendarCreate} onClose={() => setPersonalCalendarOpen(false)} onSaved={() => { void refreshBriefing(); }} /> : null}
   <WorkRecordEditSheet
     key={`${session.user.id}:${editTaskId || 'closed'}`}
     client={config?.dataSchema === 'worklog' ? client : null}
@@ -1664,29 +1735,27 @@ const styles = StyleSheet.create({
   reminderHelpText: { fontSize: 14, color: '#475569' },
   homeFilters: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   homeFilter: workspaceStyles.filter,
-  homeFilterActive: workspaceStyles.filterActive,
+  homeFilterActive: { borderWidth: 2 },
   page: { flex: 1, backgroundColor: mobileTheme.colors.background },
   flex: { flex: 1 },
   authenticatedShell: { flex: 1, position: 'relative' },
   contentPane: { flex: 1, minHeight: 0, position: 'relative' },
   contentScroll: { flex: 1 },
   bottomTabs: { flexShrink: 0, flexDirection: 'row', backgroundColor: mobileTheme.colors.surface, borderTopWidth: 1, borderTopColor: mobileTheme.colors.border },
-  bottomTab: { flex: 1, minHeight: 60, alignItems: 'center', justifyContent: 'center' },
-  bottomTabText: { fontSize: 16, color: mobileTheme.colors.textMuted },
-  tabIndicator: { height: 3, width: 24, borderRadius: 2, marginTop: 3 },
-  tabIndicatorSelected: { backgroundColor: mobileTheme.colors.link },
-  bottomTabSelected: { color: mobileTheme.colors.link, fontWeight: '800' },
-  quickVoiceFooter: { flexShrink: 0, maxHeight: '65%', paddingHorizontal: 10, paddingBottom: 8, borderTopWidth: 1, borderTopColor: mobileTheme.colors.border, backgroundColor: mobileTheme.colors.surface },
+  bottomTab: { flex: 1, minHeight: 57, alignItems: 'center', justifyContent: 'center', paddingVertical: 3, gap: 2 },
+  bottomTabText: { fontSize: 12, fontWeight: '600' },
+  tabIcon: { width: 47, height: 27, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
+  bottomTabSelected: { fontWeight: '800' },
+  quickVoiceFooter: { flexShrink: 0, maxHeight: '58%', paddingHorizontal: 10, paddingVertical: 5, borderTopWidth: 1, borderTopColor: mobileTheme.colors.border, backgroundColor: mobileTheme.colors.surface },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: mobileTheme.spacing.section, padding: 24, backgroundColor: mobileTheme.colors.background },
-  scroll: { padding: mobileTheme.spacing.page, gap: mobileTheme.spacing.section, paddingBottom: 28 },
+  scroll: { paddingHorizontal: 16, paddingTop: 6, gap: 13, paddingBottom: 24 },
   loginScroll: { flexGrow: 1, justifyContent: 'center', padding: mobileTheme.spacing.page, gap: mobileTheme.spacing.section },
-  header: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12, paddingVertical: 4 },
-  headerTitleWrap: { flex: 1, minWidth: 0 },
-  headerTitle: { fontSize: 28, fontWeight: '800', color: '#17191d', flexShrink: 1 },
-  headerActions: { flexDirection: 'row', gap: 8 },
-  headerButton: { width: mobileTheme.size.touchTarget, height: mobileTheme.size.touchTarget, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: mobileTheme.colors.border, borderRadius: 14, backgroundColor: mobileTheme.colors.surface },
-  headerButtonIcon: { fontSize: 21 },
-  headerManagementText: { fontSize: 13, fontWeight: '800', color: mobileTheme.colors.text },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  headerBrand: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 9 },
+  headerMark: { width: 30, height: 30, borderRadius: 7 },
+  headerTitle: { fontSize: 21, fontWeight: '800', flexShrink: 1 },
+  headerActions: { flexDirection: 'row' },
+  iconTarget: { width: homeControl, minHeight: homeControl, alignItems: 'center', justifyContent: 'center' },
   loginHero: { gap: mobileTheme.spacing.compact, padding: mobileTheme.spacing.compact },
   welcomeCard: { gap: 8, padding: 18, borderRadius: mobileTheme.radius.card, backgroundColor: '#172b4d' },
   welcomeTitle: { fontSize: 21, fontWeight: '800', color: '#ffffff', lineHeight: 28 },
@@ -1807,22 +1876,21 @@ const styles = StyleSheet.create({
   authModeSwitch: { alignSelf: 'center', minHeight: 40, justifyContent: 'center', paddingHorizontal: 8 },
   authModeSwitchText: { color: mobileTheme.colors.link, fontSize: 14, fontWeight: '800', textAlign: 'center', textDecorationLine: 'underline' },
   authHint: { fontSize: 12, color: mobileTheme.colors.textMuted, lineHeight: 18 },
-  homeHeading: { gap: 6 },
-  homeDate: { flex: 1, fontSize: 22, fontWeight: '800', color: mobileTheme.colors.text },
-  homeSummary: { fontSize: 15, lineHeight: 23, color: mobileTheme.colors.textSecondary },
-  homeOverdue: { color: mobileTheme.colors.danger },
   homeRefresh: workspaceStyles.refresh,
   reviewRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   reviewTitle: { ...workspaceStyles.refresh, flex: 1 },
   homeTaskCard: workspaceStyles.card,
-  homeTaskEntry: { paddingVertical: 8, gap: 6, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: mobileTheme.colors.borderSubtle },
-  homeTaskLine: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
-  homeTaskUtilities: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
-  homeTaskOpen: { minHeight: 44, justifyContent: 'center', gap: 3 },
-  homeTaskTitle: { fontSize: 16, color: mobileTheme.colors.text },
-  homeInputTools: { flexDirection: 'row', gap: 8 },
-  homeInputTool: { flex: 1, minHeight: 52, borderRadius: 12, borderWidth: 1, borderColor: mobileTheme.colors.border, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  homeInputLabel: { fontSize: 14, color: mobileTheme.colors.text, fontWeight: '600' },
+  homeTaskSection: { gap: 4 },
+  homeSectionTitle: { fontSize: 18, fontWeight: '800' },
+  homeTaskList: { borderRadius: 12, overflow: 'hidden' },
+  homeTaskEntry: { minHeight: 52, flexDirection: 'row', alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth },
+  homeTaskOpen: { flex: 1, minWidth: 0, minHeight: homeControl, justifyContent: 'center', gap: 2, paddingVertical: 5 },
+  homeTaskIndent: { width: 12 },
+  homeTaskTitle: { fontSize: 15, fontWeight: '700' },
+  homeTaskMetaLine: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 5 },
+  homeTaskMeta: { fontSize: 12 },
+  homeSnack: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#142844', borderRadius: 12, marginHorizontal: 12, marginBottom: 6, paddingLeft: 12, minHeight: homeControl },
+  snackAction: { minHeight: homeControl, justifyContent: 'center', paddingHorizontal: 12 },
   settingsPanel: { gap: mobileTheme.spacing.section, paddingBottom: mobileTheme.spacing.page },
   settingsGroup: { gap: 8 },
   settingsGroupTitle: { color: mobileTheme.colors.textSecondary, fontSize: 13, fontWeight: '800', paddingHorizontal: 4 },

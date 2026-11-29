@@ -20,7 +20,7 @@ test('home count updates retain calendar without mounting duplicate Work; accoun
     return React.createElement('folders');
   }
   const h = homeHarness({
-    React, HomeCalendar: Calendar, WorkFolders: Folders,
+    React, HomeCalendar: Calendar, HomeOverviewPanel: () => null, WorkFolders: Folders,
     CaptureImportButton: () => null, CalendarExportPreview: () => null,
     ScheduleReminderLabel: () => null, CompactReminderLabel: () => null,
     client: {}, config: { dataSchema: 'worklog' },

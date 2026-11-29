@@ -26,13 +26,13 @@ test('voice and direct entry retain automatic post-save start alarm synchronizat
   assert.match(coordinator, /offsetMinutes: 0/);
 });
 
-test('visible reminder actions are available directly on every home record type', () => {
-  assert.match(home, /function ReminderShortcut/);
-  assert.match(home, /function TaskRow\(\{ bucket, task, onOpen, onReminder/);
+test('reminder actions remain reachable from detail and settings', () => {
+  assert.match(home, /function HomeTaskRow/);
+  assert.match(home, /useReminderStatus\(task.pageId, true\)/);
   assert.match(home, /onReminder=\{record => setReminderTarget\(\{ recordId: record.id/);
   assert.match(home, /function ScheduleRows\(\{ schedules, empty, onReminder/);
-  assert.match(home, /onReminder=\{\(\) => repeatRow\(task\)\?openRepeat\(task\):setReminderTarget\(\{ recordId: task\.pageId/);
-  assert.match(home, /CompactReminderLabel/);
+  assert.match(home, /onPress=\{\(\) => setReminderTarget\(\{ recordId: selectedTask\.task\.pageId/);
+  assert.match(home, /<SettingsMenuItem title="알림·리마인더"/);
 });
 test('editing a record tries a guarded automatic reminder but keeps save and notification outcomes separate', () => {
   assert.match(home, /synchronizeEditedWorklogReminder\(client, \{/);

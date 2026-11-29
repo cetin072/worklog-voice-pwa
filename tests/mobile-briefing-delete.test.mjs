@@ -8,8 +8,8 @@ const briefingReader = fs.readFileSync('netlify/shared/worklog-data-core-briefin
 const journalMigration = fs.readFileSync('supabase/migrations/20260919120000_stage3_auto_work_journal.sql', 'utf8');
 const deleteMigration = fs.readFileSync('supabase/migrations/20260922103000_work_record_soft_delete_v1.sql', 'utf8');
 
-test('mobile briefing exposes confirmed delete directly for tasks and notes without using completion', () => {
-  assert.match(home, /accessibilityLabel=\{`\$\{task.title \|\| '업무'\} 삭제`\}/);
+test('mobile briefing exposes confirmed delete for tasks and notes without using completion', () => {
+  assert.match(home, /text: '삭제', style: 'destructive' as const, onPress: onDelete/);
   assert.match(home, /onDelete=\{record => confirmDeleteRecord\(record.id, record.title, record.action_kind === 'note'/);
   assert.match(home, /style: 'destructive'/);
   assert.match(home, /완료 기록이나 업무일지에는 남기지 않습니다/);

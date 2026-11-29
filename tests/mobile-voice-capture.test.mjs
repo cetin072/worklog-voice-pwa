@@ -46,7 +46,7 @@ test('Authenticated mobile home surfaces the recorder without replacing Data Cor
 });
 
 test('Briefing App Shell shows progress plus typed result or error next to the action', () => {
-  assert.match(homeSource, /오늘 업무를 불러오는 중/);
+  assert.match(homeSource, /<RefreshControl refreshing=\{briefingBusy\}/);
   assert.match(homeSource, /briefingBusy/);
   assert.match(homeSource, /MobileBriefing/);
   assert.match(homeSource, /briefingError/);
@@ -99,7 +99,7 @@ test('Meeting recorder is owned by an app-wide session instead of the meeting ca
   assert.match(recorderSource, /useMeetingRecordingSession/);
   assert.doesNotMatch(recorderSource, /useAudioRecorder\(/);
   assert.match(banner, /진행 중인 회의 녹음으로 돌아가기/);
-  assert.match(homeSource, /MeetingRecordingBanner onOpen=\{\(\) => setScreen\('meeting'\)\}/);
+  assert.match(homeSource, /MeetingRecordingBanner onOpen=\{\(\) => \{ setMeetingReturn\('home'\); setScreen\('meeting'\);/);
 });
 
 

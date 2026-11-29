@@ -34,8 +34,8 @@ test('순수 로직 모듈은 네이티브/네트워크에 의존하지 않는�
   }
 });
 
-test('홈은 작은 내 관리 바로가기 하나만 제공하고 구독 전용 중복 버튼을 두지 않는다', () => {
-  assert.equal((home.match(/accessibilityLabel="내 관리 열기"/g)||[]).length,1);
+test('설정은 내 관리 진입점 하나만 제공하고 구독 전용 중복 버튼을 두지 않는다', () => {
+  assert.equal((home.match(/<SettingsMenuItem title="내 관리"/g)||[]).length,1);
   assert.doesNotMatch(home, /accessibilityLabel="구독/, '홈 직접 진입 버튼은 사용자 승인 후 별도 변경');
 });
 

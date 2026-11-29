@@ -98,9 +98,9 @@ test('real server confirmed projection reaches actual Home Calendar entry; tenta
   const React={createElement:(type,props,...children)=>({type,props:{...props,children}})};
   const rows=new Function('React','styles','formatSchedule','ScheduleReminderLabel','CalendarExportPreview','View','Text',code+';return ScheduleRows;')(React,{},()=>'', 'ScheduleReminderLabel','CalendarExportPreview','View','Text');
   const all=n=>!n||typeof n!=='object'?[]:Array.isArray(n)?n.flatMap(all):[n,...all(n.props.children)];
-  const tree=rows({schedules:brief.schedules.today,empty:'none',onReminder(){}});
+  const tree=rows({schedules:brief.schedules.today,empty:'none',palette:{},onReminder(){}});
   const entries=all(tree).filter(n=>n.type==='CalendarExportPreview');
   assert.equal(entries.length,1);assert.equal(entries[0].props.scheduleId,brief.schedules.today[0].scheduleId);
-  assert.equal(all(rows({schedules:[{...brief.schedules.today[0],status:'confirmed'}],empty:'none',onReminder(){}})).filter(n=>n.type==='CalendarExportPreview').length,1);
+  assert.equal(all(rows({schedules:[{...brief.schedules.today[0],status:'confirmed'}],empty:'none',palette:{},onReminder(){}})).filter(n=>n.type==='CalendarExportPreview').length,1);
 });
 

@@ -52,6 +52,7 @@ const record = {
   dueStart: '2026-11-12T15:00:00+09:00',
 };
 const notice = {
+  needsReview: true,
   target: { recordId: record.recordId, scheduleId: record.scheduleId, title: record.transcript },
   message: '기록 저장 · 일정 생성 · 기기 알림 예약 미확인. 알림 설정에서 다시 확인해주세요.',
 };
@@ -62,7 +63,7 @@ test('same saved record groups schedule result and device-reminder warning; othe
   assert.equal(matchingReminder(null, notice), null);
   assert.equal(matchingReminder({ ...record, recordId: '' }, notice), null);
   assert.equal(matchingReminder(record, null), null);
-  assert.match(source, /savedReminder && !\(screen === 'home' && matchingDirectReminder\)/);
+  assert.match(source, /savedReminder && !savedReminder.transient && !\(screen === 'home' && matchingDirectReminder\)/);
   assert.match(source, /recordId: saved\.dataCoreWorkRecordId \|\| saved\.pageId \|\| ''/);
 });
 
@@ -86,7 +87,7 @@ test('direct-save result has one inline reminder action with full saved outcome 
 
 test('record-id mismatch does not merge Quick Voice or edited-record reminder into stale direct-save result', () => {
   const other = { ...notice, target: { recordId: 'quick-voice-record', title: '다른 기록' } };
-  const { home, calls } = fakeHome(record, matchingReminder(record, other));
+  const { home, calls } = fakeHome({ ...record, scheduleWarning: '날짜 확인 필요' }, matchingReminder(record, other));
   const tree = home.render();
   assert.equal(nodes(tree).filter(n => n.props?.accessibilityLabel === '방금 저장한 기록 알림 확인').length, 0);
   const close = nodes(tree).find(n => n.props?.accessibilityLabel === '직접 입력 저장 결과 닫기');

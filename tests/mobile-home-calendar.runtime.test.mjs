@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 register('./helpers/mobile-ts-loader.mjs', import.meta.url);
 const { externalCalendarHook, read } = await import('./helpers/external-calendar-hook.mjs');
 const model = await import('../mobile/src/features/home/home-calendar-model.ts');
-const { mobileTheme } = await import('../mobile/src/ui/theme.ts');
+const { mobileTheme, homePalette, homeControl, captureBlue } = await import('../mobile/src/ui/theme.ts');
 const { homeHarness, nodes, words } = await import('./helpers/mobile-home-harness.mjs');
 
 test('Home focuses the recorded date immediately after a memo becomes a schedule',()=>{
@@ -48,7 +48,7 @@ function calendarHarness(request, getConnection) {
  const externalHook=externalCalendarHook(React,native,getConnection);
  const props={today:'2026-11-30',revision:0,fallback:[],onOpenCalendar:()=>{},onTodayCount:()=>{},renderSchedule:s=>element('Text',{},s.title)};
  const exp={},code=ts.transpileModule(readFileSync('mobile/src/features/home/home-calendar.tsx','utf8'),{compilerOptions:{jsx:ts.JsxEmit.React,module:ts.ModuleKind.CommonJS}}).outputText;
- new Function('React','require','exports',code)(React,name=>name.endsWith('/startup-timing')?{measureStartup}:name==='react'?React:name==='react-native'?native:name.includes('use-external-calendar')?externalHook:name.endsWith('calendar-read')?read:name.includes('platform-provider')?{usePlatform:()=>platform}:name.includes('personal-calendar-api')?{readHomeCalendarMonth:(access,month)=>request(access,'get_my_calendar_month',{p_month:month+'-01'}),personalCalendarMessage:()=> '일정 조회 실패'}:name.includes('home-calendar-model')?model:name.includes('record-row-styles')?{recordRowStyles:{taskTitle:'memoTitle',taskMeta:'memoMeta'}}:{mobileTheme},exp);
+ new Function('React','require','exports',code)(React,name=>name.endsWith('/startup-timing')?{measureStartup}:name==='react'?React:name==='react-native'?native:name.includes('use-external-calendar')?externalHook:name.endsWith('calendar-read')?read:name.includes('platform-provider')?{usePlatform:()=>platform}:name.includes('personal-calendar-api')?{readHomeCalendarMonth:(access,month)=>request(access,'get_my_calendar_month',{p_month:month+'-01'}),personalCalendarMessage:()=> '일정 조회 실패'}:name.includes('home-calendar-model')?model:name.includes('record-row-styles')?{recordRowStyles:{taskTitle:'memoTitle',taskMeta:'memoMeta'}}:name.endsWith('line-icon')?{LineIcon:'LineIcon'}:name.endsWith('home-reminder-status')?{useReminderStatus:()=> '알림 확인 필요'}:{mobileTheme,homePalette,homeControl,captureBlue},exp);
  return {props,platform,render(){cursor=0;const tree=exp.HomeCalendar(props);const run=pending;pending=[];run.forEach(f=>f());return tree;},close(){effects.forEach(e=>e?.cleanup?.());}};
 }
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
@@ -63,10 +63,10 @@ test('actual Home calendar loads both months of a crossing week, selects dates, 
  let count;h.props.onTodayCount=value=>count=value;
  h.render();assert.deepEqual(calls.map(c=>c.body.p_month),['2026-11-01','2026-12-01']);
  waiting[0]({events:[event('seam','2026-11-30T10:00+09:00')],limited:false});waiting[1]({events:[event('dec','2026-12-01T10:00+09:00')],limited:false});await flush();h.render();h.render();assert.equal(count,1);assert.match(words(h.render()),/seam/);
- button(h,'2026-12-01 일정 있음').props.onPress();assert.match(words(h.render()),/dec/);assert.match(words(h.render()),/2026\. 12\. 01/);
+ button(h,'2026-12-01 일정 있음').props.onPress();assert.match(words(h.render()),/dec/);assert.match(words(h.render()),/12월 1일 일정/);
  // Selecting inside the same week needs no new RPC.
  assert.equal(calls.length,2);
- button(h,'월 보기 ⌄').props.onPress();h.render();assert.equal(calls.length,3);
+ button(h,'월 보기').props.onPress();h.render();assert.equal(calls.length,3);
  h.platform.session={user:{id:'other'}};h.render();assert.equal(calls[2].access.current(),false);
  waiting[2]({events:[event('old private','2026-12-01T10:00+09:00')],limited:false});await flush();assert.doesNotMatch(words(h.render()),/old private/);
  waiting[3]({events:[],limited:false});await flush();assert.match(words(h.render()),/등록된 일정이 없습니다/);h.close();
@@ -78,43 +78,50 @@ test('failed/limited month never claims complete emptiness; verified briefing re
  eventButton(h,'known appointment').props.onPress();assert.match(words(h.render()),/known appointment/);
  fail=false;button(h,'일정 다시 불러오기').props.onPress();h.render();await flush();assert.match(words(h.render()),/일부 일정을 표시할 수 없습니다/);assert.doesNotMatch(words(h.render()),/등록된 일정이 없습니다/);h.close();
 });
-test('actual Home shows schedule before actionable tasks and moves tools after them; task expansion preserves edit/delete/undo',()=>{
- const task={pageId:'t',title:'견적서 검토'};let complete=0,edit=0,remove=0,undo=0,reminders=0,settings=0;
- const h=homeHarness({setReminderTarget:()=>reminders++,setScreen:screen=>{assert.equal(screen,'settings');settings++;},CalendarExportPreview:props=>({type:'CalendarExportPreview',props}),briefing:{today:'2026-11-09'},structure:{today:[task],overdue:[],upcoming:[],undated:[]},activeFilter:'today',completeTaskInline:()=>complete++,openTaskEditor:()=>edit++,confirmDeleteRecord:()=>remove++,undoTask:{title:task.title},undoCompletedTask:()=>undo++});
- const tree=h.render(),all=nodes(tree);const idx=label=>all.findIndex(n=>n.props?.accessibilityLabel===label);
- assert.ok(all.findIndex(n=>n.type==='HomeCalendar')<idx('견적서 검토 완료 처리'));
- assert.ok(idx('견적서 검토 완료 처리')<idx('전체 업무 보기'));
- assert.equal(all.filter(n=>n.props?.label==='캡처 등록').length,0);
- const action=label=>nodes(h.render()).find(n=>n.props?.accessibilityLabel===label);
- assert.equal(words(action('견적서 검토 완료 처리')).trim(),'완료');
- assert.equal(words(action('견적서 검토 수정')).trim(),'✏️');
- action('견적서 검토 수정').props.onPress();assert.equal(edit,1);
- assert.doesNotMatch(words(h.render()),/□/);
- action('견적서 검토 알림 확인 필요').props.onPress();assert.equal(reminders,1);
- assert.equal(nodes(h.render()).filter(n=>n.type==='CalendarExportPreview').length,0);assert.equal(settings,0);
- action('견적서 검토 완료 처리').props.onPress();assert.equal(complete,1);
- assert.ok(action('견적서 검토 삭제'));action('견적서 검토 관리 펼치기').props.onPress();
- assert.equal(nodes(h.render()).filter(n=>n.type==='CalendarExportPreview').length,0);
- assert.equal(nodes(h.render()).filter(n=>n.props?.accessibilityLabel==='견적서 검토 수정').length,1);
- action('견적서 검토 삭제').props.onPress();assert.equal(edit,1);assert.equal(remove,1);
- const undoButton=nodes(h.render()).find(n=>n.type==='Pressable'&&words(n).trim()==='실행 취소');undoButton.props.onPress();assert.equal(undo,1);
+test('Home puts the calendar before the task list and retains edit, complete, and undo', () => {
+ const task = {pageId:'t',title:'견적서 검토',dueTime:'10:00'};
+ let complete = 0, edit = 0, undo = 0;
+ const h = homeHarness({
+  briefing:{today:'2026-11-09'}, structure:{today:[task],overdue:[],upcoming:[],undated:[]},
+  completeTaskInline:()=>complete++, openTaskEditor:()=>edit++, undoTask:{title:task.title}, undoCompletedTask:()=>undo++,
+ });
+ const tree = h.render();
+ const all = nodes(tree);
+ const action = label => all.find(n => n.props?.accessibilityLabel === label);
+ assert.ok(all.indexOf(action('견적서 검토 완료 처리')) > all.findIndex(n => n.type === 'HomeCalendar'));
+ assert.equal(action('견적서 검토 완료 처리').props.accessibilityRole,'checkbox');
+ assert.ok(action('알림 확인 필요'));
+ action('견적서 검토 더보기').props.onPress();
+ h.context.taskActions.find(a => a.text === '수정').onPress();
+ action('견적서 검토 완료 처리').props.onPress();
+ all.find(n => n.type === 'Pressable' && words(n).trim() === '실행 취소').props.onPress();
+ assert.deepEqual([edit,complete,undo],[1,1,1]);
 });
 
-test('다가오는 업무 날짜는 펼치지 않아도 작은 보조 글자로 보인다',()=>{
- const task={pageId:'future',title:'합성 방문 일정',dueKey:'2026-12-01',daysUntil:22};
- const h=homeHarness({briefing:{today:'2026-11-09'},structure:{today:[],overdue:[],upcoming:[task],undated:[]},activeFilter:'upcoming'});
- const tree=h.render();assert.match(words(tree),/2026-12-01 · 22일 후/);
- const date=nodes(tree).find(n=>n.type==='Text'&&words(n).trim()==='2026-12-01 · 22일 후');assert.equal(date.props.style,'taskMeta');
- assert.equal(nodes(tree).filter(n=>n.props?.accessibilityLabel==='합성 방문 일정 수정').length,1);
- assert.equal(nodes(tree).filter(n=>n.props?.accessibilityLabel==='합성 방문 일정 삭제').length,1);
+test('다가오는 업무 날짜는 펼치지 않아도 작은 보조 글자로 보인다', () => {
+ const task = {pageId:'future',title:'합성 방문 일정',dueKey:'2026-12-01',daysUntil:22};
+ const h = homeHarness({briefing:{today:'2026-11-09'},structure:{today:[],overdue:[],upcoming:[task],undated:[]},activeFilter:'upcoming'});
+ const date = nodes(h.render()).find(n => n.type === 'Text' && words(n).trim() === '2026-12-01 · 22일 후');
+ assert.equal(date.props.style[0],'homeTaskMeta');
+});
+
+test('the add action sends the selected date to the personal calendar draft', async () => {
+ const h = calendarHarness(async () => ({events:[],limited:false}));
+ const opened = [];
+ h.props.onOpenCalendar = (...args) => opened.push(args);
+ h.render(); await flush();
+ button(h, '2026-12-01').props.onPress();
+ button(h, '일정 추가').props.onPress();
+ assert.deepEqual(opened, [['2026-12-01', true]]);
+ h.close();
 });
 
 test('native calendar aligns dates with weekday columns and colors weekends in both views', () => {
  const h=calendarHarness(async()=>({events:[],limited:false}));
  const textStyle = cell => Object.assign({}, ...[nodes(cell).find(node => node.type === 'Text').props.style].flat());
- const { danger, link, primaryText, text, textSecondary } = mobileTheme.colors;
+ const { sunday: danger, saturday: link, overviewText: primaryText, text, muted: textSecondary } = homePalette(false);
  for(const expanded of [false,true]) {
-   if(expanded)button(h,'월 보기 ⌄').props.onPress();
+   if(expanded)button(h,'월 보기').props.onPress();
    const tree=h.render(),all=nodes(tree);
    const weeks=all.filter(n=>n.type==='View'&&n.props.style?.flexDirection==='row'&&!n.props.style.flexWrap&&Array.isArray(n.props.children?.[0])&&n.props.children[0].length===7);
    assert.equal(weeks.length,expanded?6:2,'weekday header plus complete date weeks');
@@ -137,7 +144,7 @@ test('native calendar aligns dates with weekday columns and colors weekends in b
      weekend.props.onPress();
      const selected = button(h, weekend.props.accessibilityLabel);
      assert.equal(selected.props.accessibilityState.selected, true);
-     assert.equal(textStyle(selected).backgroundColor, link);
+     assert.equal(nodes(selected).find(n => n.type === 'View' && Array.isArray(n.props.style) && n.props.style.some(style => style?.backgroundColor === captureBlue))?.type, 'View');
      assert.equal(textStyle(selected).color, primaryText);
    }
  }
@@ -154,10 +161,10 @@ test('Google read hook feeds actual Home rows, day count and clean readonly deta
  const h=calendarHarness(async()=>({events:[],limited:false}),()=>connection);h.props.today='2026-11-17';let count;
  h.props.onTodayCount=value=>count=value;
  h.render();await flush();h.render();h.render();
- assert.match(words(h.render()),/구글 원본 미팅/);assert.doesNotMatch(words(h.render()),/Google · 읽기 전용|Google 새로고침|기본 캘린더/);assert.equal(count,1);
- eventButton(h,'구글 원본 미팅').props.onPress();assert.match(words(h.render()),/원본 메모/);
+ assert.match(words(h.render()),/구글 원본 미팅/);assert.doesNotMatch(words(h.render()),/읽기 전용|Google 새로고침|기본 캘린더/);assert.equal(count,1);
+ eventButton(h,'구글 원본 미팅').props.onPress();assert.match(words(h.render()),/원본 메모/);assert.match(words(h.render()),/Google 캘린더 · 읽기 전용/);
  assert.doesNotMatch(words(h.render()),/내 캘린더에서 확인·수정/);
- button(h,'월 보기 ⌄').props.onPress();h.render();await flush();
+ button(h,'월 보기').props.onPress();h.render();await flush();
  button(h,'다음 달').props.onPress();h.render();await flush();h.render();assert.equal(count,null,'another month cannot confirm today Google count');
  button(h,'오늘 날짜로 이동').props.onPress();h.render();await flush();
  calls=0;fail=true;h.props.revision++;h.render();await flush();
