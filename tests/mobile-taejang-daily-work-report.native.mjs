@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire, register } from 'node:module';
 import test from 'node:test';
 import { setImmediate as tick } from 'node:timers/promises';
+import { loadTaejangMenu } from './helpers/taejang-menu-native.mjs';
 
 register('./helpers/mobile-ts-loader.mjs', import.meta.url);
 const api = await import('../mobile/src/features/daily-work-report/daily-work-report-api.ts');
@@ -33,7 +34,7 @@ const shellSource = readFileSync(new URL('../mobile/app/index.tsx', import.meta.
 test('the app shell mounts the granted report only under the Taejang bottom tab', () => {
   assert.match(shellSource, /const taejangTab = \{ key: 'taejang', label: '태장' \}/);
   assert.match(shellSource, /canOpenTaejang \? \[\.\.\.primaryTabs, taejangTab\] : primaryTabs/);
-  assert.match(shellSource, /screen === 'taejang' && canOpenTaejang[\s\S]{0,300}<TaejangDailyReport access=\{taejangAccess\}/);
+  assert.match(shellSource, /screen === 'taejang' && canOpenTaejang[\s\S]{0,300}<TaejangMenuGrid>\s*<TaejangDailyReport access=\{taejangAccess\}/);
   assert.doesNotMatch(shellSource, /screen === 'work'.*<TaejangDailyReport/);
   assert.match(shellSource, /screen === 'taejang' && !canOpenTaejang\) applyScreen\('home'\)/);
 });
@@ -60,6 +61,7 @@ async function mount(transport, options = {}) {
     ['ActivityIndicator', 'KeyboardAvoidingView', 'Modal', 'Pressable', 'ScrollView', 'Text', 'TextInput', 'View'].map(tag => [tag, tag]),
   );
   native.StyleSheet = { create: value => value };
+  native.useWindowDimensions = () => ({ width: options.width ?? 390, fontScale: options.fontScale ?? 1 });
   native.Platform = { OS: options.platform ?? 'web' };
   native.Alert = { alert: options.alert ?? (() => {}) };
   native.AppState = { addEventListener: (_, listener) => { active = listener; return { remove() {} }; } };
@@ -72,6 +74,7 @@ async function mount(transport, options = {}) {
     '@react-native-community/datetimepicker': { default: 'DateTimePicker' },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
     '@/src/ui/theme': { mobileTheme },
+    '@/src/ui/taejang-menu': loadTaejangMenu(ts, React, native, mobileTheme),
     '@/src/ui/workspace-styles': { workspaceStyles },
     '../home/home-calendar-model': { seoulDate },
     './daily-work-report-api': { ...api, dailyReportApi: access => api.dailyReportApi(access, transport) },
@@ -136,7 +139,7 @@ test('mobile reopens the ERP report, requires schedule preview, and retains inpu
   };
   const ui = await mount(transport);
   try {
-    await ui.press('태장 일일 업무일지');
+    await ui.press('일일 업무일지');
     await ui.press('2026-11-25 · 가상 팀장');
     assert.equal(ui.input('오늘의 업무 내용').props.value, ownReport.work_done);
     assert.match(ui.content(), /이사 확인란[\s\S]*대표 확인란/);
@@ -180,18 +183,18 @@ test('unauthorized and preview roles hide the entry, and a downgraded supervisor
   };
   const ui = await mount(transport);
   try {
-    assert.equal(ui.buttons('태장 일일 업무일지').length, 0);
+    assert.equal(ui.buttons('일일 업무일지').length, 0);
     assert.equal(calls, 1, 'staff without a grant never requests report rows');
     allowed = true;
     await ui.foreground();
-    await ui.press('태장 일일 업무일지');
+    await ui.press('일일 업무일지');
     await ui.press('2026-11-25 · 가상 팀장');
     assert.match(ui.content(), /읽기 전용[\s\S]*ERP에서 작성한 가상 업무/);
     assert.equal(ui.buttons('일지 저장').length, 0);
     assert.equal(ui.buttons('업무수첩 일정 가져오기').length, 0);
     allowed = false;
     await ui.foreground();
-    assert.equal(ui.buttons('태장 일일 업무일지').length, 0);
+    assert.equal(ui.buttons('일일 업무일지').length, 0);
     assert.doesNotMatch(ui.content(), /ERP에서 작성한 가상 업무/);
   } finally { await ui.close(); }
 });
@@ -203,11 +206,11 @@ test('account switch closes report access and ignores a response already in flig
     : new Promise(resolve => { returnRows = resolve; });
   const ui = await mount(transport);
   try {
-    await ui.press('태장 일일 업무일지');
+    await ui.press('일일 업무일지');
     assert.equal(typeof returnRows, 'function');
     await ui.switchAccount();
     await act(async () => { returnRows(Response.json([ownReport])); await tick(); });
-    assert.equal(ui.buttons('태장 일일 업무일지').length, 0);
+    assert.equal(ui.buttons('일일 업무일지').length, 0);
     assert.doesNotMatch(ui.content(), /가상 업무/);
   } finally { await ui.close(); }
 });
@@ -220,7 +223,7 @@ test('a non-Worklog environment never requests Taejang access', async () => {
   }, { config: { ...config, dataSchema: 'public' } });
   try {
     assert.equal(calls, 0);
-    assert.equal(ui.buttons('태장 일일 업무일지').length, 0);
+    assert.equal(ui.buttons('일일 업무일지').length, 0);
   } finally { await ui.close(); }
 });
 
@@ -230,17 +233,17 @@ test('authorized Android staff open only the matching attendance app, with no da
   const launch = async (...args) => { calls.push(args); };
   const worklog = await mount(transport, { platform: 'android', launch });
   try {
-    await worklog.press('태장 출퇴근 앱 열기');
+    await worklog.press('출퇴근 앱');
     assert.deepEqual(calls, [[
       'android.intent.action.VIEW',
       { packageName: 'com.cetin072.taejang.staff', className: 'com.cetin072.taejang.staff.MainActivity', data: 'taejangstaff:///' },
     ]]);
     await worklog.switchAccount();
-    assert.equal(worklog.buttons('태장 출퇴근 앱 열기').length, 0);
+    assert.equal(worklog.buttons('출퇴근 앱').length, 0);
   } finally { await worklog.close(); }
   const qa = await mount(transport, { platform: 'android', launch, worklogPackage: 'com.cetin072.worklog.qa' });
   try {
-    await qa.press('태장 출퇴근 앱 열기');
+    await qa.press('출퇴근 앱');
     assert.deepEqual(calls.at(-1)[1], {
       packageName: 'com.cetin072.taejang.staff.qa',
       className: 'com.cetin072.taejang.staff.qa.MainActivity',
@@ -262,9 +265,9 @@ test('the shortcut is absent without an authorized native context, and install f
     openURL: async url => { urls.push(url); },
   });
   try {
-    assert.equal(denied.buttons('태장 출퇴근 앱 열기').length, 0);
-    assert.equal(web.buttons('태장 출퇴근 앱 열기').length, 0);
-    await missing.press('태장 출퇴근 앱 열기');
+    assert.equal(denied.buttons('출퇴근 앱').length, 0);
+    assert.equal(web.buttons('출퇴근 앱').length, 0);
+    await missing.press('출퇴근 앱');
     assert.equal(alerts[0][0], '태장 출근앱을 열 수 없습니다');
     assert.deepEqual(urls, []);
     alerts[0][2].find(action => action.text === 'Google Play 열기').onPress();

@@ -4,6 +4,8 @@ import { WorkFolders } from '@/src/features/work/work-folders';
 import { organizeRecord } from '@/src/features/work/work-folders-store';
 import { TaejangDailyReport, useTaejangDailyReportAccess } from '@/src/features/daily-work-report/daily-work-report';
 import { TaejangStrategyReports } from '@/src/features/strategy-reports/strategy-reports';
+import { TaejangModuleRequest } from '@/src/features/taejang/module-request';
+import { TaejangMenuGrid } from '@/src/ui/taejang-menu';
 import { HabitsScreen } from '@/src/features/habits/habits-screen';
 import { MyManagementScreen } from '@/src/features/management/my-management-screen';
 import { repeatHistory, repeatSummary } from '@/src/features/recurring/recurrence-model';
@@ -1368,9 +1370,12 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
     {screen === 'work' && message ? <Text accessibilityLiveRegion="polite" style={[styles.messageInline, messageTone === 'error' ? styles.messageError : styles.messageInfo]}>{message}</Text> : null}
     {screen === 'taejang' && canOpenTaejang ? <View style={{ gap: mobileTheme.spacing.control }}>
       <Text accessibilityRole="header" style={workspaceStyles.title}>태장</Text>
-      <TaejangDailyReport access={taejangAccess} />
-      {Platform.OS !== 'web' && client && config ? <TaejangStrategyReports key={session.user.id}
-        client={client} config={config} ownerId={session.user.id} /> : null}
+      <TaejangMenuGrid>
+        <TaejangDailyReport access={taejangAccess} />
+        {Platform.OS !== 'web' && client && config ? <TaejangStrategyReports key={session.user.id}
+          client={client} config={config} ownerId={session.user.id} /> : null}
+        {Platform.OS !== 'web' ? <TaejangModuleRequest key={session.user.id + ':module-request'} /> : null}
+      </TaejangMenuGrid>
     </View> : null}
     {screen === 'work' && client ? <WorkFolders initialFolder={workDestination?.ownerId === session.user.id ? workDestination.folderId : undefined} initialSection={workDestination?.ownerId === session.user.id && workDestination.kind === 'note' ? 'notes' : workDestination?.ownerId === session.user.id && workDestination.kind === 'completed' ? 'completed' : 'tasks'} onViewChange={(scope, section) => setWorkDestination({ ownerId: session.user.id, folderId: scope === 'all' ? undefined : scope, kind: section === 'notes' ? 'note' : section === 'completed' ? 'completed' : 'task' })} userId={session.user.id} key={session.user.id} client={client} revision={homeCalendarRevision} busy={Boolean(taskBusyId) || Boolean(noteBusyId) || busy} onConvertNote={record => void openNoteEditor({ pageId: record.id, title: record.title }, true)} onAddDocumentTask={addTaskFromDocument} onJournal={openJournal} onSearch={() => { setSearchReturn('work'); setScreen('recordSearch'); }} onComplete={completeTaskInline} onEdit={record => record.action_kind === 'note' ? void openNoteEditor({ pageId: record.id, title: record.title }) : void openTaskEditor({ pageId: record.id, title: record.title, dueKey: record.due_at ? seoulDate(record.due_at) : undefined })} onDelete={record => confirmDeleteRecord(record.id, record.title, record.action_kind === 'note' ? 'note' : 'task')} onReminder={record => setReminderTarget({ recordId: record.id, title: record.title })}
       onReview={record => {

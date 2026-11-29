@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { VerifiedRpcAccess } from '../../platform/verified-public-rpc';
 import { mobileTheme } from '../../ui/theme';
 import { workspaceStyles } from '../../ui/workspace-styles';
+import { TaejangMenuTile, taejangMenuTitles } from '../../ui/taejang-menu';
 import { seoulDate } from '../home/home-calendar-model';
 import { canUseStrategyReportSource, loadStrategyReportMonth, StrategyReportDenied, type StrategyReport } from './strategy-report-api';
 
@@ -124,15 +125,11 @@ export function TaejangStrategyReports({ client, config, ownerId }: Omit<Verifie
   }
 
   return <>
-    <Pressable accessibilityRole="button" accessibilityLabel="경영보고"
-      style={[workspaceStyles.card, workspaceStyles.heading]} onPress={() => setOpen(true)}>
-      <Text style={workspaceStyles.title}>경영보고</Text>
-      <Text style={workspaceStyles.link} accessibilityElementsHidden importantForAccessibility="no">›</Text>
-    </Pressable>
+    <TaejangMenuTile kind="strategy" onPress={() => setOpen(true)} />
     {open ? <Modal animationType="slide" presentationStyle="fullScreen" onRequestClose={goBack}>
       <View style={[reportStyles.screen, { paddingTop: insets.top }]}>
         <View style={[workspaceStyles.heading, reportStyles.header]}>
-          <Text accessibilityRole="header" style={workspaceStyles.title}>경영보고</Text>
+          <Text accessibilityRole="header" style={workspaceStyles.title}>{taejangMenuTitles.strategy}</Text>
           <Pressable accessibilityRole="button" style={workspaceStyles.refresh} onPress={goBack}>
             <Text style={workspaceStyles.link}>{selectedReport ? '목록' : '닫기'}</Text>
           </Pressable>
@@ -153,9 +150,9 @@ export function TaejangStrategyReports({ client, config, ownerId }: Omit<Verifie
               <Pressable accessibilityRole="button" style={workspaceStyles.refresh}
                 disabled={loading} onPress={() => setRevision(value => value + 1)}><Text style={workspaceStyles.link}>새로고침</Text></Pressable>
             </View>
-            {loading ? <Text accessibilityLiveRegion="polite">경영보고를 불러오는 중입니다.</Text> : null}
+            {loading ? <Text accessibilityLiveRegion="polite">전략보고를 불러오는 중입니다.</Text> : null}
             {failed ? <Text accessibilityLiveRegion="polite">불러오지 못했습니다. 새로고침해 주세요.</Text> : null}
-            {!loading && !failed && state?.month === month && !reports.length ? <Text>저장된 경영보고가 없습니다.</Text> : null}
+            {!loading && !failed && state?.month === month && !reports.length ? <Text>저장된 전략보고가 없습니다.</Text> : null}
             {state?.month === month && state.limited ? <Text>일부 기록만 표시됩니다.</Text> : null}
             {reports.map(item => <Pressable accessibilityRole="button" key={item.id} style={workspaceStyles.card}
               onPress={() => setSelectedId(item.id)}>
