@@ -7,6 +7,7 @@ register('./helpers/mobile-ts-loader.mjs', import.meta.url);
 const api = await import('../mobile/src/features/strategy-reports/strategy-report-api.ts');
 const { loadStrategyReportMonth, StrategyReportDenied } = api;
 const { workspaceStyles } = await import('../mobile/src/ui/workspace-styles.ts');
+const { mobileTheme } = await import('../mobile/src/ui/theme.ts');
 const requireMobile = createRequire(new URL('../mobile/package.json', import.meta.url));
 const React = requireMobile('react');
 const { act, create } = requireMobile('react-test-renderer');
@@ -46,8 +47,11 @@ async function mount(t, transport) {
     react: React,
     'react-native': {
       Pressable: 'Pressable', Text: 'Text', View: 'View', StyleSheet: { create: value => value },
+      Modal: 'Modal', ScrollView: 'ScrollView',
       AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
     },
+    'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 16 }) },
+    '../../ui/theme': { mobileTheme },
     '../../ui/workspace-styles': { workspaceStyles },
     '../home/home-calendar-model': { seoulDate: () => '2026-11-29' },
     './strategy-report-api': { ...api, loadStrategyReportMonth: (auth, date) => loadStrategyReportMonth(auth, date, transport) },
@@ -62,6 +66,8 @@ async function mount(t, transport) {
   const text = node => typeof node === 'string' ? node : node.children.map(text).join('');
   return {
     content: () => renderer.root.findAllByType('Text').map(text).join('\n'),
+    screen: () => renderer.root.findAllByType('Modal')[0],
+    back: () => act(() => renderer.root.findByType('Modal').props.onRequestClose()),
     press: label => act(() => {
       const button = renderer.root.findAllByType('Pressable').find(node => text(node).includes(label));
       assert.ok(button, label);
@@ -107,7 +113,7 @@ test('shows the private module only after the server confirms personal access', 
   const ui = await mount(t, () => response.promise);
   assert.equal(ui.content(), '');
   await act(async () => response.resolve(allowed()));
-  assert.match(ui.content(), /경영보고\n보기/);
+  assert.match(ui.content(), /경영보고\n›/);
   await ui.press('경영보고');
   assert.match(ui.content(), /저녁 보고/);
   await ui.press(report.title);
@@ -116,11 +122,40 @@ test('shows the private module only after the server confirms personal access', 
   assert.equal(ui.content(), '');
 });
 
+test('opens a full-screen report list and renders only the selected report body', async t => {
+  const earlier = {
+    ...report, id: '10000000-0000-4000-8000-000000000001',
+    title: '오전 보고', content: '별도의 오전 본문', slot: 'morning',
+  };
+  const ui = await mount(t, async () => allowed([report, earlier]));
+  assert.equal(ui.screen(), undefined);
+  assert.ok(!ui.content().includes(report.title));
+  await ui.press('경영보고');
+  assert.equal(ui.screen().props.presentationStyle, 'fullScreen');
+  assert.ok(ui.content().includes(report.title));
+  assert.ok(ui.content().includes(earlier.title));
+  assert.ok(!ui.content().includes(report.content));
+  assert.ok(!ui.content().includes(earlier.content));
+  await ui.press(report.title);
+  assert.ok(ui.content().includes(report.content));
+  assert.ok(!ui.content().includes(earlier.title));
+  assert.ok(!ui.content().includes(earlier.content));
+  await ui.back();
+  assert.ok(ui.content().includes(earlier.title));
+  assert.ok(!ui.content().includes(report.content));
+  await ui.press('닫기');
+  assert.equal(ui.screen(), undefined);
+  assert.equal(ui.content(), '경영보고\n›');
+  await ui.press('경영보고');
+  await ui.back();
+  assert.equal(ui.screen(), undefined);
+});
+
 test('the verified owner keeps the private menu while refreshing, including an initially empty month', async t => {
   const refresh = Promise.withResolvers();
   let reads = 0;
   const ui = await mount(t, () => ++reads === 1 ? Promise.resolve(allowed([])) : refresh.promise);
-  assert.match(ui.content(), /경영보고\n보기/);
+  assert.match(ui.content(), /경영보고\n›/);
   await ui.press('경영보고');
   assert.match(ui.content(), /저장된 경영보고가 없습니다/);
   await ui.press('새로고침');
