@@ -7,6 +7,7 @@ import { loadTaejangMenu } from './helpers/taejang-menu-native.mjs';
 register('./helpers/mobile-ts-loader.mjs', import.meta.url);
 const api = await import('../mobile/src/features/strategy-reports/strategy-report-api.ts');
 const { loadStrategyReportMonth, StrategyReportDenied } = api;
+const links = await import('../mobile/src/features/strategy-reports/strategy-report-links.ts');
 const { workspaceStyles } = await import('../mobile/src/ui/workspace-styles.ts');
 const { mobileTheme } = await import('../mobile/src/ui/theme.ts');
 const requireMobile = createRequire(new URL('../mobile/package.json', import.meta.url));
@@ -19,8 +20,8 @@ const access = (overrides = {}) => ({
   ownerId, current: () => true,
   config: { dataSchema: 'worklog', supabaseUrl: 'https://jgsxpdflgkqroecfjzxq.supabase.co' },
   client: { auth: {
-    getSession: async () => ({ data: { session: { access_token: 'fixture-token' } } }),
-    getUser: async () => ({ data: { user: { id: ownerId } } }),
+    getSession: async () => ({ data: { session: { access_token: 'fixture-token', user: { id: ownerId } } } }),
+    getUser: async () => assert.fail('A signed-in account should go directly to the verifying ERP server'),
   } },
   ...overrides,
 });
@@ -37,9 +38,12 @@ const componentCode = ts.transpileModule(componentSource, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React },
 }).outputText;
 
-async function mount(t, transport) {
+async function mount(t, transport, { showTab = true, launchError = false } = {}) {
   const { client, config } = access();
   let authChange;
+  let appChange;
+  const openedLinks = [];
+  const alerts = [];
   client.auth.onAuthStateChange = listener => {
     authChange = listener;
     return { data: { subscription: { unsubscribe() {} } } };
@@ -48,11 +52,20 @@ async function mount(t, transport) {
     Pressable: 'Pressable', Text: 'Text', View: 'View', StyleSheet: { create: value => value },
     Modal: 'Modal', ScrollView: 'ScrollView',
     useWindowDimensions: () => ({ width: 390, fontScale: 1 }),
-    AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
+    AppState: { currentState: 'active', addEventListener: (_, listener) => {
+      appChange = listener;
+      return { remove() {} };
+    } },
+    Alert: { alert: message => alerts.push(message) },
   };
   const imports = {
     react: React,
     'react-native': native,
+    'expo-linking': { openURL: async url => {
+      openedLinks.push(url);
+      if (launchError) throw Error('No app to open the link');
+    } },
+    './strategy-report-links': links,
     '../../ui/taejang-menu': loadTaejangMenu(ts, React, native, mobileTheme),
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 16 }) },
     '../../ui/theme': { mobileTheme },
@@ -62,9 +75,14 @@ async function mount(t, transport) {
   };
   const exports = {};
   new Function('React', 'require', 'exports', componentCode)(React, name => imports[name], exports);
+  function SignedInHome({ show }) {
+    const reportAccess = exports.useTaejangStrategyReportAccess(client, config, ownerId, show);
+    return show && reportAccess.canRead
+      ? React.createElement(exports.TaejangStrategyReports, { access: reportAccess }) : null;
+  }
   let renderer;
   await act(async () => {
-    renderer = create(React.createElement(exports.TaejangStrategyReports, { client, config, ownerId }));
+    renderer = create(React.createElement(SignedInHome, { show: showTab }));
   });
   t.after(() => act(() => renderer.unmount()));
   const text = node => typeof node === 'string' ? node : node.children.map(text).join('');
@@ -77,6 +95,20 @@ async function mount(t, transport) {
       assert.ok(button, label);
       button.props.onPress();
     }),
+    showTab: show => act(() => renderer.update(React.createElement(SignedInHome, { show }))),
+    changeAppState: next => act(() => {
+      native.AppState.currentState = next;
+      appChange(next);
+    }),
+    linkLabels: () => renderer.root.findAllByType('Text')
+      .filter(node => node.props.accessibilityRole === 'link').map(text),
+    pressLink: label => act(() => {
+      const node = renderer.root.findAllByType('Text').find(item => item.props.accessibilityRole === 'link' && text(item) === label);
+      assert.ok(node, label);
+      node.props.onPress();
+    }),
+    openedLinks,
+    alerts,
     signOut: () => act(() => authChange('SIGNED_OUT', null)),
   };
 }
@@ -124,6 +156,82 @@ test('shows the private module only after the server confirms personal access', 
   assert.ok(ui.content().includes(report.content));
   await ui.signOut();
   assert.equal(ui.content(), '');
+});
+
+test('a signed-in account can load the report before opening the tab and reuse it across visits', async t => {
+  const pending = Promise.withResolvers();
+  let reads = 0;
+  const ui = await mount(t, () => { reads++; return pending.promise; }, { showTab: false });
+  assert.equal(reads, 1);
+  assert.equal(ui.content(), '');
+  await ui.showTab(true);
+  assert.equal(ui.content(), '', 'no report tile before ERP permission');
+  await ui.showTab(false);
+  await act(async () => pending.resolve(allowed()));
+  await ui.showTab(true);
+  await ui.press('내 전략보고');
+  assert.match(ui.content(), /저녁 보고/);
+  assert.doesNotMatch(ui.content(), /불러오는 중/);
+  await ui.showTab(false);
+  await ui.showTab(true);
+  await ui.press('내 전략보고');
+  assert.match(ui.content(), /저녁 보고/);
+  assert.equal(reads, 1, 'leaving the tab does not discard the verified response');
+});
+
+test('reentering with an older confirmed list shows it immediately and refreshes it in place', async t => {
+  const next = Promise.withResolvers();
+  let now = 10_000;
+  t.mock.method(Date, 'now', () => now);
+  let reads = 0;
+  const ui = await mount(t, async () => ++reads === 1 ? allowed() : next.promise, { showTab: false });
+  now += 61_000;
+  await ui.showTab(true);
+  await ui.press('내 전략보고');
+  assert.match(ui.content(), /저녁 보고/);
+  assert.match(ui.content(), /전략보고를 불러오는 중/);
+  assert.equal(reads, 2);
+  await act(async () => next.resolve(allowed([{ ...report, title: '갱신된 보고' }])));
+  assert.match(ui.content(), /갱신된 보고/);
+  assert.doesNotMatch(ui.content(), /저녁 보고|불러오는 중/);
+});
+
+test('opens plain and labeled report links, then returns to the same report after permission is rechecked', async t => {
+  const next = Promise.withResolvers();
+  let reads = 0;
+  const item = { ...report, content: [
+    '1. 핵심 요약',
+    '□ [자료 보기](https://example.com/a(b)?x=1#section)',
+    '○ (다음) 원문 (https://notion.so/worklog?id=7).',
+    '[실행](javascript:alert(1)) <https://example.org/read> file:///tmp/report',
+  ].join('\n') };
+  const ui = await mount(t, async () => ++reads === 1 ? allowed([item]) : next.promise);
+  await ui.press('내 전략보고');
+  await ui.press(report.title);
+  assert.deepEqual(ui.linkLabels(), ['자료 보기', 'https://notion.so/worklog?id=7', 'https://example.org/read']);
+  assert.ok(ui.content().includes('[실행](javascript:alert(1))'));
+  await ui.pressLink('자료 보기');
+  await ui.pressLink('https://notion.so/worklog?id=7');
+  assert.deepEqual(ui.openedLinks, ['https://example.com/a(b)?x=1#section', 'https://notion.so/worklog?id=7']);
+
+  await ui.changeAppState('background');
+  assert.doesNotMatch(ui.content(), /자료 보기/);
+  await ui.changeAppState('active');
+  assert.match(ui.content(), /전략보고를 불러오는 중/);
+  await act(async () => next.resolve(allowed([item])));
+  assert.match(ui.content(), /자료 보기/);
+  assert.ok(ui.linkLabels().includes('https://notion.so/worklog?id=7'));
+});
+
+test('reports are readable when a web link cannot be opened and invalid links stay in the body', async t => {
+  const item = { ...report, content: '구형 보고 https://example.com/read! https://name:secret@example.org/private' };
+  const ui = await mount(t, async () => allowed([item]), { launchError: true });
+  await ui.press('내 전략보고');
+  await ui.press(report.title);
+  assert.deepEqual(ui.linkLabels(), ['https://example.com/read']);
+  await ui.pressLink('https://example.com/read');
+  assert.deepEqual(ui.alerts, ['링크를 열 수 없습니다']);
+  assert.ok(ui.content().includes(item.content));
 });
 
 test('opens a full-screen report list and renders only the selected report body', async t => {
