@@ -9,6 +9,12 @@ export type PatchNoteEntry = {
 // Keep only changes that are already merged to main. Development-only notes live in .patch-notes/.
 export const MOBILE_PATCH_NOTES: PatchNoteEntry[] = [
   {
+    date: '2026-11-29',
+    title: '태장 경영보고 메뉴 바로 열기',
+    summary: '태장 탭을 열면 경영보고 메뉴가 바로 나타납니다.',
+    items: ['조회가 진행 중이면 경영보고 화면에 불러오는 중이라고 표시합니다.'],
+  },
+  {
     date: '2026-11-28',
     title: '메모와 자료를 한곳에서 보기',
     summary: '업무의 메모·자료에서 한 목록과 검색창으로 짧은 기록과 긴 자료를 함께 엽니다.',

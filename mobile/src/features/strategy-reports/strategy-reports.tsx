@@ -3,7 +3,7 @@ import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { VerifiedRpcAccess } from '../../platform/verified-public-rpc';
 import { workspaceStyles } from '../../ui/workspace-styles';
 import { seoulDate } from '../home/home-calendar-model';
-import { loadStrategyReportMonth, StrategyReportDenied, type StrategyReport } from './strategy-report-api';
+import { canUseStrategyReportSource, loadStrategyReportMonth, StrategyReportDenied, type StrategyReport } from './strategy-report-api';
 
 const reportStyles = StyleSheet.create({
   body: { color: '#172b34', fontSize: 15, lineHeight: 24 },
@@ -38,26 +38,26 @@ function previousMonth(month: string) {
 
 export function TaejangStrategyReports({ client, config, ownerId }: Omit<VerifiedRpcAccess, 'current'>) {
   const latestMonth = seoulDate().slice(0, 7);
+  const supported = canUseStrategyReportSource(config);
   const [month, setMonth] = useState(latestMonth);
   const [revision, setRevision] = useState(0);
   const [open, setOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [state, setState] = useState<{ month: string; reports: StrategyReport[]; limited: boolean } | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [status, setStatus] = useState<'loading' | 'ready' | 'failed' | 'denied'>('loading');
   const sessionValid = useRef(true);
   const generation = useRef(0);
 
   useEffect(() => {
     sessionValid.current = true;
+    if (!supported) return;
     const auth = client.auth.onAuthStateChange((event, session) => {
       if (event !== 'INITIAL_SESSION' && session?.user.id !== ownerId) {
         sessionValid.current = false;
         setState(null);
         setSelectedId(null);
         setOpen(false);
-        setFailed(false);
-        setLoading(false);
+        setStatus('denied');
       }
     });
     const app = AppState.addEventListener('change', next => {
@@ -65,33 +65,40 @@ export function TaejangStrategyReports({ client, config, ownerId }: Omit<Verifie
       if (next !== 'active') {
         setState(null);
         setSelectedId(null);
-        setRevision(value => value + 1);
+        setStatus(previous => previous === 'denied' ? previous : 'loading');
       } else setRevision(value => value + 1);
     });
     return () => { sessionValid.current = false; auth.data.subscription.unsubscribe(); app.remove(); };
-  }, [client, ownerId]);
+  }, [client, ownerId, supported]);
 
   useEffect(() => {
     let active = true;
     const started = generation.current;
     const current = () => active && sessionValid.current && generation.current === started;
-    if (!current() || AppState.currentState === 'background' || AppState.currentState === 'inactive') return;
-    setLoading(true);
-    setFailed(false);
+    if (!supported || !current() || AppState.currentState === 'background' || AppState.currentState === 'inactive') return;
+    setStatus(previous => previous === 'denied' ? previous : 'loading');
     void loadStrategyReportMonth({ client, config, ownerId, current }, month)
-      .then(result => { if (current()) setState({ month, ...result }); })
+      .then(result => {
+        if (!current()) return;
+        setState({ month, ...result });
+        setStatus('ready');
+      })
       .catch(error => {
         if (!current()) return;
         setState(null);
         setSelectedId(null);
-        if (error instanceof StrategyReportDenied) setOpen(false);
-        else setFailed(true);
-      })
-      .finally(() => { if (current()) setLoading(false); });
+        if (error instanceof StrategyReportDenied) {
+          setOpen(false);
+          setStatus('denied');
+        } else setStatus('failed');
+      });
     return () => { active = false; };
-  }, [client, config, ownerId, month, revision]);
+  }, [client, config, ownerId, month, revision, supported]);
 
-  if (!state && !failed && !open) return null;
+  // The shortcut can render while the existing ERP authorization and monthly request run.
+  if (!supported || status === 'denied') return null;
+  const loading = status === 'loading';
+  const failed = status === 'failed';
   const reports = state?.month === month ? state.reports : [];
   function changeMonth(next: string) {
     setSelectedId(null);

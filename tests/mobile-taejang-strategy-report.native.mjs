@@ -1,9 +1,17 @@
 import assert from 'node:assert/strict';
-import { register } from 'node:module';
+import { readFileSync } from 'node:fs';
+import { createRequire, register } from 'node:module';
 import test from 'node:test';
 
 register('./helpers/mobile-ts-loader.mjs', import.meta.url);
-const { loadStrategyReportMonth, StrategyReportDenied } = await import('../mobile/src/features/strategy-reports/strategy-report-api.ts');
+const api = await import('../mobile/src/features/strategy-reports/strategy-report-api.ts');
+const { loadStrategyReportMonth, StrategyReportDenied } = api;
+const { workspaceStyles } = await import('../mobile/src/ui/workspace-styles.ts');
+const requireMobile = createRequire(new URL('../mobile/package.json', import.meta.url));
+const React = requireMobile('react');
+const { act, create } = requireMobile('react-test-renderer');
+const ts = requireMobile('typescript');
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const ownerId = 'fixture-owner';
 const access = (overrides = {}) => ({
   ownerId, current: () => true,
@@ -19,6 +27,48 @@ const report = {
   date: '2026-11-29', slot: 'evening',
 };
 const month = '2026-11';
+const componentSource = readFileSync(
+  new URL('../mobile/src/features/strategy-reports/strategy-reports.tsx', import.meta.url), 'utf8',
+);
+const componentCode = ts.transpileModule(componentSource, {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React },
+}).outputText;
+
+async function mount(t, transport) {
+  const { client, config } = access();
+  let authChange;
+  client.auth.onAuthStateChange = listener => {
+    authChange = listener;
+    return { data: { subscription: { unsubscribe() {} } } };
+  };
+  const imports = {
+    react: React,
+    'react-native': {
+      Pressable: 'Pressable', Text: 'Text', View: 'View', StyleSheet: { create: value => value },
+      AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
+    },
+    '../../ui/workspace-styles': { workspaceStyles },
+    '../home/home-calendar-model': { seoulDate: () => '2026-11-29' },
+    './strategy-report-api': { ...api, loadStrategyReportMonth: (auth, date) => loadStrategyReportMonth(auth, date, transport) },
+  };
+  const exports = {};
+  new Function('React', 'require', 'exports', componentCode)(React, name => imports[name], exports);
+  let renderer;
+  await act(async () => {
+    renderer = create(React.createElement(exports.TaejangStrategyReports, { client, config, ownerId }));
+  });
+  t.after(() => act(() => renderer.unmount()));
+  const text = node => typeof node === 'string' ? node : node.children.map(text).join('');
+  return {
+    content: () => renderer.root.findAllByType('Text').map(text).join('\n'),
+    press: label => act(() => {
+      const button = renderer.root.findAllByType('Pressable').find(node => text(node).includes(label));
+      assert.ok(button, label);
+      button.props.onPress();
+    }),
+    signOut: () => act(() => authChange('SIGNED_OUT', null)),
+  };
+}
 
 test('reads canonical report with the current session using only GET and preserves the exact body', async () => {
   const early = { ...report, id: '10000000-0000-4000-8000-000000000001', slot: 'morning' };
@@ -50,4 +100,36 @@ test('rejects an incorrect month rather than rendering a neighboring report', as
   await assert.rejects(loadStrategyReportMonth(access(), month, async () => Response.json({
     month, reports: [{ ...report, date: '2026-10-29' }],
   })), /STRATEGY_INVALID_RESPONSE/);
+});
+
+test('shows the menu immediately and opens it while the ERP response is pending', async t => {
+  const response = Promise.withResolvers();
+  const ui = await mount(t, () => response.promise);
+  assert.match(ui.content(), /경영보고\n보기/);
+  await ui.press('경영보고');
+  assert.match(ui.content(), /경영보고를 불러오는 중입니다/);
+  assert.ok(!ui.content().includes(report.title));
+  await act(async () => response.resolve(Response.json({ month, reports: [report] })));
+  assert.match(ui.content(), /저녁 보고/);
+  await ui.press(report.title);
+  assert.ok(ui.content().includes(report.content));
+});
+
+test('hides the shortcut and report data after the ERP denies access or the account signs out', async t => {
+  await t.test('ERP denial', async t => {
+    const response = Promise.withResolvers();
+    const ui = await mount(t, () => response.promise);
+    await ui.press('경영보고');
+    await act(async () => response.resolve(Response.json({ reports: [report] }, { status: 403 })));
+    assert.equal(ui.content(), '');
+  });
+
+  await t.test('sign-out before the response', async t => {
+    const response = Promise.withResolvers();
+    const ui = await mount(t, () => response.promise);
+    await ui.press('경영보고');
+    await ui.signOut();
+    await act(async () => response.resolve(Response.json({ month, reports: [report] })));
+    assert.equal(ui.content(), '');
+  });
 });
