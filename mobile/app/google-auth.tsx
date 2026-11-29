@@ -1,10 +1,14 @@
+import { ThemedIndicator as ActivityIndicator, ThemedText as Text } from '@/src/ui/themed-controls';
+import { createThemedStyles } from '@/src/ui/theme';
+import { useThemeStyles } from '@/src/ui/appearance-provider';
 import { useEffect } from 'react';
-import { ActivityIndicator, SafeAreaView, StyleSheet, Text } from 'react-native';
+import { SafeAreaView, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 
 import { usePlatform } from '@/src/providers/platform-provider';
 
 export default function GoogleAuthCallbackScreen() {
+  const styles = useThemeStyles(themedStyles);
   const { phase, session, authError, error } = usePlatform();
 
   useEffect(() => {
@@ -23,16 +27,16 @@ export default function GoogleAuthCallbackScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const themedStyles = createThemedStyles(mobileTheme => StyleSheet.create({
   page: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 12,
     padding: 24,
-    backgroundColor: '#f4f5f7',
+    backgroundColor: mobileTheme.colors.background,
   },
-  title: { fontSize: 22, fontWeight: '800', color: '#17191d' },
-  body: { fontSize: 15, lineHeight: 22, color: '#4b515c', textAlign: 'center' },
-  error: { fontSize: 14, lineHeight: 20, color: '#b3261e', textAlign: 'center' },
-});
+  title: { fontSize: 22, fontWeight: '800', color: mobileTheme.colors.text },
+  body: { fontSize: 15, lineHeight: 22, color: mobileTheme.colors.textSecondary, textAlign: 'center' },
+  error: { fontSize: 14, lineHeight: 20, color: mobileTheme.colors.danger, textAlign: 'center' },
+}));

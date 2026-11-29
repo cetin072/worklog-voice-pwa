@@ -1,8 +1,11 @@
+import { ThemedText as Text, ThemedTextInput as TextInput } from '@/src/ui/themed-controls';
+import { createThemedStyles } from '@/src/ui/theme';
+import { useThemeStyles } from '@/src/ui/appearance-provider';
 import { useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 
-import { mobileTheme } from '@/src/ui/theme';
+
 import {
   CYCLE_LABEL,
   CURRENCY_LABEL,
@@ -40,6 +43,7 @@ export function draftFromSubscription(sub: Subscription | null, todayKey: string
 function DateField({ label, value, placeholder, optional, error, onChange }: {
   label: string; value: string; placeholder: string; optional?: boolean; error?: string; onChange: (key: string) => void;
 }) {
+  const styles = useThemeStyles(themedStyles);
   const [open, setOpen] = useState(false);
   return <View style={styles.field}>
     <Text style={styles.label}>{label}</Text>
@@ -64,6 +68,7 @@ function DateField({ label, value, placeholder, optional, error, onChange }: {
 }
 
 function Choice<T extends string>({ label, options, value, labels, onChange }: { label: string; options: readonly T[]; value: T | ''; labels: Record<T, string>; onChange: (next: T) => void }) {
+  const styles = useThemeStyles(themedStyles);
   return <View style={styles.field}>
     <Text style={styles.label}>{label}</Text>
     <View style={styles.choiceRow}>
@@ -81,6 +86,7 @@ export function SubscriptionForm({ initial, busy, isNew, assist, sourceText, onS
   initial: SubscriptionDraft; busy: boolean; isNew: boolean; assist?: FormAssist; sourceText?: string | null;
   onSave: (value: SubscriptionInput) => void; onCancel: () => void; onDelete?: () => void;
 }) {
+  const styles = useThemeStyles(themedStyles);
   const [draft, setDraft] = useState(initial);
   const [errors, setErrors] = useState<SubscriptionDraftErrors>({});
   const set = <K extends keyof SubscriptionDraft>(key: K, value: SubscriptionDraft[K]) => setDraft((d) => ({ ...d, [key]: value }));
@@ -138,8 +144,10 @@ export function SubscriptionForm({ initial, busy, isNew, assist, sourceText, onS
   </View>;
 }
 
-const c = mobileTheme.colors;
-const styles = StyleSheet.create({
+
+const themedStyles = createThemedStyles(mobileTheme => {
+  const c = mobileTheme.colors;
+  return StyleSheet.create({
   form: { backgroundColor: c.surface, borderRadius: mobileTheme.radius.card, padding: mobileTheme.spacing.card, gap: 14 },
   formTitle: { fontSize: 18, fontWeight: '700', color: c.text },
   field: { gap: 6 },
@@ -176,4 +184,5 @@ const styles = StyleSheet.create({
   candidateText: { fontSize: 14, color: c.link },
   deleteButton: { minHeight: mobileTheme.size.touchTarget, alignItems: 'center', justifyContent: 'center' },
   deleteText: { color: c.danger, fontSize: 15 },
+});
 });

@@ -1,15 +1,19 @@
+import { ThemedIndicator as ActivityIndicator, ThemedText as Text } from '@/src/ui/themed-controls';
+import { createThemedStyles } from '@/src/ui/theme';
+import { useThemeStyles } from '@/src/ui/appearance-provider';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePlatform } from '@/src/providers/platform-provider';
 import { getFreshAccessToken } from '@/src/platform/authenticated-access';
-import { mobileTheme } from '@/src/ui/theme';
+
 import { WorkRecordEditSheet } from '@/src/features/work/work-record-edit-sheet';
 import { captureInbox, processCapture, readWorklogDetails, editCapture, undoCapture, restartCapture } from '@/src/features/capture/capture-runtime';
 import type { CaptureEntry } from '@/src/features/capture/capture-inbox';
 
 export default function CaptureScreen() {
+  const styles = useThemeStyles(themedStyles);
   const { session, client } = usePlatform();
   const owner = session?.user.id || null;
   const { hash, error: incomingError } = useLocalSearchParams<{ hash?: string; error?: string }>();
@@ -137,10 +141,10 @@ export default function CaptureScreen() {
     statusText={editError} statusTone={editError ? 'error' : 'neutral'} onTitle={value => { editDirty.current.title = true;setTitle(value); }} onDate={value => { editDirty.current.date = true;setDate(value); }} onTime={value => { editDirty.current.time = true;setTime(value); }}
     onSave={() => void saveEdit()} onCancel={() => { epoch.current++;setEditLoading(false);setEditReady(false);setEditing(false); }} onRetry={() => { if (id) void loadEditorDetails(id); }} /></View>;
 }
-const styles = StyleSheet.create({
+const themedStyles = createThemedStyles(mobileTheme => StyleSheet.create({
   page: { flex: 1, backgroundColor: mobileTheme.colors.background },content: { padding: 20, gap: 16 },
   heading: { fontSize: 25, fontWeight: '800', color: mobileTheme.colors.text },title: { fontSize: 18, fontWeight: '700' },
-  card: { padding: 18, gap: 12, borderRadius: 18, backgroundColor: '#fff' },
+  card: { padding: 18, gap: 12, borderRadius: mobileTheme.radius.card, backgroundColor: mobileTheme.colors.surface },
   button: { minHeight: 48, padding: 12, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },primaryButton: { backgroundColor: mobileTheme.colors.primary }, primaryButtonText: { color: mobileTheme.colors.primaryText },
   buttonText: { color: mobileTheme.colors.link, fontSize: 16, fontWeight: '700' },
-});
+}));

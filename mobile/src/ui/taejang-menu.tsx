@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { mobileTheme } from './theme';
+import { captureBlue, createThemedStyles } from './theme';
+import { useMobileTheme, useThemeStyles } from './appearance-provider';
 
 export const taejangMenuTitles = {
   journal: '일일 업무일지',
@@ -11,14 +12,11 @@ export const taejangMenuTitles = {
 
 type MenuKind = keyof typeof taejangMenuTitles;
 
-const colors = {
-  journal: { surface: '#edf4ff', border: '#cdddf5', icon: '#315d9b' },
-  attendance: { surface: '#ebf7ef', border: '#cce5d5', icon: '#267251' },
-  strategy: { surface: '#f3eefb', border: '#ded2ef', icon: '#674795' },
-  request: { surface: '#fff5e5', border: '#f0d8b3', icon: '#95531d' },
-} as const;
+const iconBackground = { journal: captureBlue, attendance: '#236447', strategy: '#465781', request: '#865217' } as const;
+const ink = '#ffffff';
 
 export function TaejangMenuGrid({ children }: { children: ReactNode }) {
+  const styles = useThemeStyles(themedStyles);
   return <View style={styles.grid}>{children}</View>;
 }
 
@@ -26,7 +24,8 @@ export function TaejangMenuTile({ kind, disabled, busy = false, onPress }: {
   kind: MenuKind; disabled?: boolean; busy?: boolean; onPress: () => void;
 }) {
   const { width, fontScale } = useWindowDimensions();
-  const { surface, border } = colors[kind];
+  const styles = useThemeStyles(themedStyles);
+  const { colors: { surface, border } } = useMobileTheme();
   const title = taejangMenuTitles[kind];
   const unavailable = Boolean(disabled || busy);
   const wideTile = width < 300 || fontScale > 1.5;
@@ -45,13 +44,15 @@ export function TaejangMenuTile({ kind, disabled, busy = false, onPress }: {
 export function TaejangMenuIcon({ kind, large = false, busy = false }: {
   kind: MenuKind; large?: boolean; busy?: boolean;
 }) {
+  const styles = useThemeStyles(themedStyles);
   return <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-    style={[styles.icon, kind === 'request' && styles.requestIcon, large && styles.largeIcon, { backgroundColor: colors[kind].icon }]}>
+    style={[styles.icon, kind === 'request' && styles.requestIcon, large && styles.largeIcon, { backgroundColor: iconBackground[kind] }]}>
     {busy ? <ActivityIndicator size="small" color={ink} /> : <MenuIcon kind={kind} />}
   </View>;
 }
 
 function MenuIcon({ kind }: { kind: MenuKind }) {
+  const styles = useThemeStyles(themedStyles);
   if (kind === 'journal') return <View style={styles.paper}>
     <View style={styles.paperRule} />
     <View style={styles.paperRule} />
@@ -71,8 +72,7 @@ function MenuIcon({ kind }: { kind: MenuKind }) {
   </View>;
 }
 
-const ink = mobileTheme.colors.primaryText;
-const styles = StyleSheet.create({
+const themedStyles = createThemedStyles(mobileTheme => StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: mobileTheme.spacing.control },
   tile: {
     width: '48%', minHeight: 122, justifyContent: 'space-between', alignItems: 'flex-start',
@@ -84,7 +84,7 @@ const styles = StyleSheet.create({
   title: { fontSize: 17, fontWeight: '800', color: mobileTheme.colors.text },
   icon: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   requestIcon: { width: 44, height: 44, borderRadius: 14 },
-  largeIcon: { width: 64, height: 64, borderRadius: 20 },
+  largeIcon: { width: 64, height: 64, borderRadius: mobileTheme.radius.card },
   plus: { width: 24, height: 24, alignItems: 'center', justifyContent: 'center' },
   plusVertical: { position: 'absolute', width: 4, height: 24, borderRadius: 2, backgroundColor: ink },
   plusHorizontal: { position: 'absolute', width: 24, height: 4, borderRadius: 2, backgroundColor: ink },
@@ -95,4 +95,4 @@ const styles = StyleSheet.create({
   clockMinute: { position: 'absolute', left: 6, top: 6, width: 5, height: 2, borderRadius: 1, backgroundColor: ink },
   chart: { width: 20, height: 18, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', paddingBottom: 2, borderBottomWidth: 2, borderColor: ink },
   bar: { width: 4, borderRadius: 1, backgroundColor: ink },
-});
+}));

@@ -1,3 +1,4 @@
+import { mobileUiMock } from './helpers/mobile-ui-mock.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire, register } from 'node:module';
@@ -5,7 +6,7 @@ import test from 'node:test';
 import { loadTaejangMenu } from './helpers/taejang-menu-native.mjs';
 
 register('./helpers/mobile-ts-loader.mjs', import.meta.url);
-const { mobileTheme } = await import('../mobile/src/ui/theme.ts');
+const { mobileThemeForMode } = await import('../mobile/src/ui/theme.ts');const mobileTheme = mobileThemeForMode('light');
 const { workspaceStyles } = await import('../mobile/src/ui/workspace-styles.ts');
 const requireMobile = createRequire(new URL('../mobile/package.json', import.meta.url));
 const React = requireMobile('react');
@@ -35,7 +36,7 @@ async function mount(t, { launch, copy = async () => true, platform = 'android',
     '../../ui/theme': { mobileTheme }, '../../ui/workspace-styles': { workspaceStyles },
   };
   const exports = {};
-  new Function('React', 'require', 'exports', code)(React, name => imports[name], exports);
+  new Function('React', 'require', 'exports', code)(React, name => mobileUiMock(name, native, imports[name]) ?? imports[name], exports);
   function FormHarness() {
     const [description, onChangeDescription] = React.useState('');
     return React.createElement(exports.TaejangModuleRequest, { description, onChangeDescription });
@@ -60,7 +61,7 @@ test('module requests are shown inside the authorized Taejang tab grid', () => {
   assert.match(block, /<TaejangMenuGrid>[\s\S]*<TaejangModuleRequest/);
 });
 
-test('all four colored cards keep their labels and switch to one column at large font sizes', async () => {
+test('all four cards share a surface, keep distinct icons and switch to one column at large font sizes', async () => {
   let dimensions = { width: 320, fontScale: 1 };
   const native = {
     ActivityIndicator: 'ActivityIndicator', Pressable: 'Pressable', Text: 'Text', View: 'View',
@@ -76,7 +77,9 @@ test('all four colored cards keep their labels and switch to one column at large
     const cardStyle = button => Object.assign({}, ...button.props.style({ pressed: false }).filter(Boolean));
     assert.deepEqual(buttons().map(button => button.props.accessibilityLabel), Object.values(taejangMenuTitles));
     assert.ok(buttons().every(button => cardStyle(button).width === '48%' && cardStyle(button).height === undefined));
-    assert.equal(new Set(buttons().map(button => cardStyle(button).backgroundColor)).size, 4);
+    assert.ok(buttons().every(button => cardStyle(button).backgroundColor === mobileTheme.colors.surface));
+    const iconBackground = button => button.findAllByType('View')[0].props.style.at(-1).backgroundColor;
+    assert.equal(new Set(buttons().map(iconBackground)).size, 4);
     dimensions = { width: 320, fontScale: 2 };
     await act(() => renderer.update(renderTiles()));
     assert.ok(buttons().every(button => cardStyle(button).width === '100%' && cardStyle(button).height === undefined));

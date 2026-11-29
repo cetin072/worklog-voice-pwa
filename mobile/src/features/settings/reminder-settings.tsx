@@ -1,5 +1,8 @@
+import { ThemedText as Text } from '@/src/ui/themed-controls';
+import { createThemedStyles } from '@/src/ui/theme';
+import { useThemeStyles } from '@/src/ui/appearance-provider';
 import { useEffect, useState } from 'react';
-import { Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
 import * as Notifications from 'expo-notifications';
 
 import {
@@ -8,12 +11,13 @@ import {
   reconcileScheduleReminders,
   requestScheduleNotificationPermission,
 } from '@/src/features/schedule/local-notifications';
-import { mobileTheme } from '@/src/ui/theme';
+
 
 type PermissionState = 'checking' | 'allowed' | 'not-allowed' | 'error';
 type ReminderStatus = { scheduled: number; pending: number; cleanupPending: number; unverified: number };
 
 export function ReminderSettings() {
+  const styles = useThemeStyles(themedStyles);
   const [permission, setPermission] = useState<PermissionState>('checking');
   const [permissionDetail, setPermissionDetail] = useState('알림 권한을 확인하고 있습니다.');
   const [reminders, setReminders] = useState<ReminderStatus | null>(null);
@@ -127,7 +131,7 @@ export function ReminderSettings() {
   </View>;
 }
 
-const styles = StyleSheet.create({
+const themedStyles = createThemedStyles(mobileTheme => StyleSheet.create({
   root: { gap: 14 },
   section: { gap: 8, padding: 14, borderRadius: 16, backgroundColor: mobileTheme.colors.surface, borderWidth: 1, borderColor: mobileTheme.colors.border },
   eyebrow: { fontSize: 11, fontWeight: '800', letterSpacing: 0.8, color: mobileTheme.colors.textMuted },
@@ -138,8 +142,8 @@ const styles = StyleSheet.create({
   statusError: { color: mobileTheme.colors.danger },
   warning: { gap: 8, padding: 12, borderRadius: 12, backgroundColor: mobileTheme.colors.neutralBackground, borderWidth: 1, borderColor: mobileTheme.colors.border },
   warningTitle: { fontSize: 13, fontWeight: '900', color: mobileTheme.colors.text },
-  action: { minHeight: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 11, backgroundColor: '#111827', paddingHorizontal: 12 },
-  actionText: { color: '#fff', fontSize: 13, fontWeight: '800' },
-  secondaryAction: { minHeight: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 11, borderWidth: 1, borderColor: mobileTheme.colors.border, paddingHorizontal: 12 },
+  action: { minHeight: mobileTheme.size.touchTarget, alignItems: 'center', justifyContent: 'center', borderRadius: 11, backgroundColor: mobileTheme.colors.primary, paddingHorizontal: 12 },
+  actionText: { color: mobileTheme.colors.primaryText, fontSize: 13, fontWeight: '800' },
+  secondaryAction: { minHeight: mobileTheme.size.touchTarget, alignItems: 'center', justifyContent: 'center', borderRadius: 11, borderWidth: 1, borderColor: mobileTheme.colors.border, paddingHorizontal: 12 },
   secondaryActionText: { color: mobileTheme.colors.link, fontSize: 13, fontWeight: '800' },
-});
+}));

@@ -1,17 +1,17 @@
+import { ThemedIndicator as ActivityIndicator, ThemedText as Text, ThemedTextInput as TextInput } from '@/src/ui/themed-controls';
+import { createThemedStyles } from '@/src/ui/theme';
+import { useThemeStyles } from '@/src/ui/appearance-provider';
 import { useEffect, useRef, useState } from 'react';
 import Constants from 'expo-constants';
 import { startActivityAsync } from 'expo-intent-launcher';
 import { openURL } from 'expo-linking';
-import {
-  ActivityIndicator, Alert, AppState, KeyboardAvoidingView, Modal, Platform, Pressable,
-  ScrollView, StyleSheet, Text, TextInput, View,
-} from 'react-native';
+import { Alert, AppState, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { PublicPlatformConfig } from '@/src/platform/config';
 import type { PlatformSupabaseClient } from '@/src/platform/supabase';
-import { mobileTheme } from '@/src/ui/theme';
-import { workspaceStyles } from '@/src/ui/workspace-styles';
+
+import { workspaceStyles as workspaceThemes } from '@/src/ui/workspace-styles';
 import { TaejangMenuTile, taejangMenuTitles } from '@/src/ui/taejang-menu';
 import { seoulDate } from '../home/home-calendar-model';
 import {
@@ -147,6 +147,8 @@ function TaejangAttendanceShortcut({ grant, disabled }: { grant: Grant; disabled
 function ReportSheet({ grant, checking, checkFailed, retry, onAccessLost, onClose }: {
   grant: Grant; checking: boolean; checkFailed: boolean; retry: () => void; onAccessLost: () => void; onClose: () => void;
 }) {
+  const styles = useThemeStyles(themedStyles);
+  const workspaceStyles = useThemeStyles(workspaceThemes);
   const { api, info } = grant;
   const insets = useSafeAreaInsets();
   const [rows, setRows] = useState<DailyReport[]>([]);
@@ -370,6 +372,8 @@ function ReportSheet({ grant, checking, checkFailed, retry, onAccessLost, onClos
 function Action({ label, onPress, disabled = false, primary = false, checked }: {
   label: string; onPress: () => void; disabled?: boolean; primary?: boolean; checked?: boolean;
 }) {
+  const styles = useThemeStyles(themedStyles);
+  const workspaceStyles = useThemeStyles(workspaceThemes);
   return <Pressable accessibilityRole={checked === undefined ? 'button' : 'checkbox'} accessibilityLabel={label}
     accessibilityState={{ disabled, ...(checked === undefined ? {} : { checked }) }} disabled={disabled}
     style={[workspaceStyles.filter, primary && styles.primary, checked && workspaceStyles.filterActive, disabled && styles.disabled]}
@@ -378,10 +382,12 @@ function Action({ label, onPress, disabled = false, primary = false, checked }: 
   </Pressable>;
 }
 
-const { colors, radius } = mobileTheme;
-const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: colors.surface },
-  header: { ...workspaceStyles.heading, gap: 8, paddingHorizontal: 16, paddingVertical: 8, borderBottomWidth: 1, borderColor: colors.border },
+const themedStyles = createThemedStyles(mobileTheme => {
+  const { colors, radius } = mobileTheme;
+  const workspaceStyles = workspaceThemes[mobileTheme.mode];
+  return StyleSheet.create({
+  page: { flex: 1, backgroundColor: colors.background },
+  header: { ...workspaceStyles.heading, gap: 8, paddingHorizontal: 16, paddingVertical: 8, backgroundColor: colors.surface, borderBottomWidth: 1, borderColor: colors.border },
   content: { padding: 16, gap: 12 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   field: { gap: 6 },
@@ -394,4 +400,5 @@ const styles = StyleSheet.create({
   primary: { backgroundColor: colors.primary, alignItems: 'center' },
   primaryText: { color: colors.primaryText },
   disabled: { opacity: 0.55 },
+});
 });

@@ -1,7 +1,10 @@
-import { recordRowStyles } from '@/src/ui/record-row-styles';
+import { ThemedText as Text, ThemedTextInput as TextInput } from '@/src/ui/themed-controls';
+import { createThemedStyles } from '@/src/ui/theme';
+import { useThemeStyles } from '@/src/ui/appearance-provider';
+import { recordRowStyles as recordRowThemes } from '@/src/ui/record-row-styles';
 import * as Crypto from 'expo-crypto';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import type { PlatformSupabaseClient } from '@/src/platform/supabase';
 import { importPickedCaptureImage, removeCaptureImage } from '@/src/features/capture/capture-files';
@@ -9,7 +12,7 @@ import { pickCaptureImage } from '@/src/features/capture/capture-gallery-picker'
 import { captureImportState } from '@/src/features/capture/capture-runtime';
 import { recognizeCapture } from '@/src/features/capture/capture-ocr';
 import { subscriptionReceiptDraft } from './subscription-receipt-draft';
-import { mobileTheme } from '@/src/ui/theme';
+
 import { draftFromSubscription, SubscriptionForm, type FormAssist } from './subscription-form';
 import {
   CYCLE_LABEL,
@@ -83,6 +86,7 @@ const shortDate = (key: string) => `${Number(key.slice(5, 7))}/${Number(key.slic
 const dayLabel = (days: number) => (days === 0 ? '오늘' : days === 1 ? '내일' : `${days}일 뒤`);
 
 export function SubscriptionsScreen({ client, ownerId }: { client: PlatformSupabaseClient; ownerId:string }) {
+  const styles = useThemeStyles(themedStyles);
   const [receipts, setReceipts] = useState<PaymentReceipt[]>([]);
   const mutation = useRef(false);
   const receiptsRef=useRef<PaymentReceipt[]>([]);
@@ -352,6 +356,7 @@ export function SubscriptionsScreen({ client, ownerId }: { client: PlatformSupab
 }
 
 function Row({ row, busy, onUsed, onEdit, paid, due, onPaid }: { paid: boolean; due: string; onPaid: () => void; row: SubscriptionRow; busy: boolean; onUsed: () => void; onEdit: () => void }) {
+  const styles = useThemeStyles(themedStyles);
   const { subscription: s } = row;
   const idle = row.usedToday ? '오늘 사용' : row.idleDays === null ? '사용 기록 없음' : row.idleDays === 0 ? '오늘 등록' : `마지막 사용 ${row.idleDays}일 전`;
   return <View style={[styles.row, row.cancelCandidate ? styles.rowCandidate : null]}>
@@ -374,14 +379,17 @@ function Row({ row, busy, onUsed, onEdit, paid, due, onPaid }: { paid: boolean; 
   </View>;
 }
 
-const c = mobileTheme.colors;
-const styles = StyleSheet.create({
+
+const themedStyles = createThemedStyles(mobileTheme => {
+  const c = mobileTheme.colors;
+  const recordRowStyles = recordRowThemes[mobileTheme.mode];
+  return StyleSheet.create({
   root: { gap: 12 },
-  summaryCard: { backgroundColor: c.primary, borderRadius: mobileTheme.radius.card, padding: mobileTheme.spacing.card, gap: 4 },
-  summaryLabel: { color: '#cbd5e1', fontSize: 13 },
-  summaryAmount: { color: c.primaryText, fontSize: 28, fontWeight: '800' },
-  summarySub: { color: '#e2e8f0', fontSize: 14 },
-  summarySplit: { color: '#e2e8f0', fontSize: 14, marginTop: 4 },
+  summaryCard: { backgroundColor: mobileTheme.palette.overview, borderRadius: mobileTheme.radius.card, padding: mobileTheme.spacing.card, gap: 4 },
+  summaryLabel: { color: mobileTheme.palette.overviewMuted, fontSize: 13 },
+  summaryAmount: { color: mobileTheme.palette.overviewText, fontSize: 28, fontWeight: '800' },
+  summarySub: { color: mobileTheme.palette.overviewMuted, fontSize: 14 },
+  summarySplit: { color: mobileTheme.palette.overviewMuted, fontSize: 14, marginTop: 4 },
   filters: { flexDirection: 'row', gap: 8 },
   filter: { flex: 1, minHeight: mobileTheme.size.touchTarget, borderRadius: mobileTheme.radius.pill, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface, alignItems: 'center', justifyContent: 'center' },
   filterActive: { backgroundColor: c.text, borderColor: c.text },
@@ -418,4 +426,5 @@ const styles = StyleSheet.create({
   quickButtonText: { color: c.primary, fontSize: 16, fontWeight: '700' },
   addButton: { minHeight: mobileTheme.size.touchTarget, borderRadius: mobileTheme.radius.control, backgroundColor: c.primary, alignItems: 'center', justifyContent: 'center' },
   addText: { color: c.primaryText, fontSize: 16, fontWeight: '700' },
+});
 });

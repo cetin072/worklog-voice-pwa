@@ -1,10 +1,13 @@
-import { mobileTheme } from '@/src/ui/theme';
+import { ThemedIndicator as ActivityIndicator, ThemedButton as Button, ThemedText as Text, ThemedTextInput as TextInput } from '@/src/ui/themed-controls';
+import { createThemedStyles } from '@/src/ui/theme';
+import { useThemeStyles } from '@/src/ui/appearance-provider';
+
 import { synchronizeEditedWorklogReminder } from '@/src/features/schedule/schedule-reminder-post-save';
 import { reminderSessionEpoch } from '@/src/features/schedule/schedule-reminder-snapshot';
 import { reminderFailureMessage } from '@/src/features/schedule/reminder-feedback';
 import { useRef, useState } from 'react';
 import { getFreshAccessToken } from '@/src/platform/authenticated-access';
-import { ActivityIndicator, Button, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { WorkRecordEditSheet } from '@/src/features/work/work-record-edit-sheet';
 import { readWorklogDetails, searchMyWorkRecords, updateWorklogDetails, type WorkRecordSearchResult } from '@/src/platform/worklog-api';
@@ -31,6 +34,7 @@ function recordedAtLabel(value?: string) {
 }
 
 export function WorkRecordSearch({ client, accessToken }: { client: PlatformSupabaseClient; accessToken: string }) {
+  const styles = useThemeStyles(themedStyles);
   const [query, setQuery] = useState('');
   const [statuses, setStatuses] = useState<string[]>([]);
   const [items, setItems] = useState<WorkRecordSearchResult[]>([]);
@@ -284,27 +288,27 @@ export function WorkRecordSearch({ client, accessToken }: { client: PlatformSupa
   </View>;
 }
 
-const styles = StyleSheet.create({
+const themedStyles = createThemedStyles(mobileTheme => StyleSheet.create({
   root: { gap: 12 },
-  help: { fontSize: 14, color: '#4b515c', lineHeight: 21 },
-  input: { borderWidth: 1, borderColor: '#d7dae0', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16, backgroundColor: '#fff' },
+  help: { fontSize: 14, color: mobileTheme.colors.textSecondary, lineHeight: 21 },
+  input: { borderWidth: 1, borderColor: mobileTheme.colors.border, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16, backgroundColor: mobileTheme.colors.surface },
   filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  filter: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 11, borderWidth: 1, borderColor: '#cfd5dd', borderRadius: 12, backgroundColor: '#fff' },
-  filterActive: { borderColor: '#275daf', backgroundColor: '#edf4ff' },
-  filterText: { fontSize: 13, fontWeight: '700', color: '#30343b' },
-  filterTextActive: { color: '#275daf' },
+  filter: { minHeight: mobileTheme.size.touchTarget, justifyContent: 'center', paddingHorizontal: 11, borderWidth: 1, borderColor: mobileTheme.colors.border, borderRadius: 12, backgroundColor: mobileTheme.colors.surface },
+  filterActive: { borderColor: mobileTheme.colors.link, backgroundColor: mobileTheme.colors.selectionBackground },
+  filterText: { fontSize: 13, fontWeight: '700', color: mobileTheme.colors.text },
+  filterTextActive: { color: mobileTheme.colors.link },
   loading: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  result: { gap: 8, borderTopWidth: 1, borderTopColor: '#eceef1', paddingTop: 13 },
+  result: { gap: 8, borderTopWidth: 1, borderTopColor: mobileTheme.colors.borderSubtle, paddingTop: 13 },
   resultHeader: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
   resultMain: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   resultCopy: { flex: 1, minWidth: 0, gap: 4 },
-  expand: { fontSize: 12, fontWeight: '800', color: '#275daf', paddingVertical: 4 },
-  detail: { gap: 8, padding: 10, borderRadius: 10, backgroundColor: '#f8fafc' },
+  expand: { fontSize: 12, fontWeight: '800', color: mobileTheme.colors.link, paddingVertical: 4 },
+  detail: { gap: 8, padding: 10, borderRadius: 10, backgroundColor: mobileTheme.colors.neutralBackground },
   detailMeta: { fontSize: 12, color: mobileTheme.colors.textMuted, lineHeight: 18 },
-  editIconAction: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 12, borderWidth: 1, borderColor: '#cfd5dd', backgroundColor: '#fff' },
+  editIconAction: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 12, borderWidth: 1, borderColor: mobileTheme.colors.border, backgroundColor: mobileTheme.colors.surface },
   editIconText: { fontSize: 18 },
-  title: { fontSize: 15, fontWeight: '800', color: '#30343b', lineHeight: 21 },
+  title: { fontSize: 15, fontWeight: '800', color: mobileTheme.colors.text, lineHeight: 21 },
   meta: { fontSize: 12, color: mobileTheme.colors.textMuted, lineHeight: 18 },
-  snippet: { fontSize: 13, color: '#4b515c', lineHeight: 19 },
-  message: { fontSize: 13, color: '#4b515c', lineHeight: 19, backgroundColor: '#f4f7fb', padding: 10, borderRadius: 10 },
-});
+  snippet: { fontSize: 13, color: mobileTheme.colors.textSecondary, lineHeight: 19 },
+  message: { fontSize: 13, color: mobileTheme.colors.textSecondary, lineHeight: 19, backgroundColor: mobileTheme.colors.neutralBackground, padding: 10, borderRadius: 10 },
+}));

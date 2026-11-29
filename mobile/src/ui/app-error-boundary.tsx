@@ -1,7 +1,8 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { mobileTheme } from './theme';
+import { createThemedStyles } from './theme';
+import { useThemeStyles } from './appearance-provider';
 
 type Props = { children: ReactNode };
 type State = { error: Error | null };
@@ -25,21 +26,26 @@ export class AppErrorBoundary extends Component<Props, State> {
     const { error } = this.state;
     if (!error) return this.props.children;
 
-    return <View style={styles.root}>
+    return <ErrorView error={error} onRetry={this.retry} />;
+  }
+}
+
+function ErrorView({ error, onRetry }: { error: Error; onRetry(): void }) {
+  const styles = useThemeStyles(themedStyles);
+  return <View style={styles.root}>
       <Text style={styles.eyebrow}>APP ERROR</Text>
       <Text style={styles.title}>업무수첩 화면을 열지 못했습니다.</Text>
       <Text style={styles.body}>앱을 완전히 닫았다가 다시 열어주세요. 계속되면 아래 오류 문구를 캡처해 주세요.</Text>
       <View style={styles.errorBox}>
         <Text selectable style={styles.errorText}>{error.name}: {error.message || '알 수 없는 오류'}</Text>
       </View>
-      <Pressable accessibilityRole="button" style={styles.button} onPress={this.retry}>
+      <Pressable accessibilityRole="button" style={styles.button} onPress={onRetry}>
         <Text style={styles.buttonText}>화면 다시 시도</Text>
       </Pressable>
-    </View>;
-  }
+  </View>;
 }
 
-const styles = StyleSheet.create({
+const themedStyles = createThemedStyles(mobileTheme => StyleSheet.create({
   root: {
     flex: 1,
     justifyContent: 'center',
@@ -77,7 +83,7 @@ const styles = StyleSheet.create({
     color: mobileTheme.colors.danger,
   },
   button: {
-    minHeight: 46,
+    minHeight: mobileTheme.size.touchTarget,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: mobileTheme.radius.control,
@@ -88,4 +94,4 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: mobileTheme.colors.primaryText,
   },
-});
+}));

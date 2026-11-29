@@ -1,10 +1,14 @@
+import { ThemedText as Text } from '@/src/ui/themed-controls';
+import { createThemedStyles } from '@/src/ui/theme';
+import { useThemeStyles } from '@/src/ui/appearance-provider';
 import { useEffect, useState } from 'react';
-import { AppState, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { mobileTheme } from '@/src/ui/theme';
+import { AppState, Linking, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+
 import { openUpdateStore } from './app-update-policy';
 import { updateSession } from './play-update-adapter';
 
 export function AppUpdatePrompt() {
+  const styles = useThemeStyles(themedStyles);
   const [available, setAvailable] = useState(false);
   const [foreground, setForeground] = useState(AppState.currentState === 'active');
   const [opening, setOpening] = useState(false);
@@ -43,8 +47,8 @@ export function AppUpdatePrompt() {
     </View></View>
   </Modal>;
 }
-const styles = StyleSheet.create({
-  backdrop: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, backgroundColor: 'rgba(17,24,39,0.5)' },
+const themedStyles = createThemedStyles(mobileTheme => StyleSheet.create({
+  backdrop: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, backgroundColor: mobileTheme.colors.scrim },
   card: { width: '100%', maxWidth: 480, maxHeight: '90%', borderRadius: mobileTheme.radius.card, backgroundColor: mobileTheme.colors.surface, overflow: 'hidden' },
   content: { padding: 24, gap: 16 },
   title: { fontSize: 24, fontWeight: '700', color: mobileTheme.colors.text },
@@ -52,4 +56,4 @@ const styles = StyleSheet.create({
   later: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   primary: { minHeight: 56, padding: 12, borderRadius: mobileTheme.radius.control, backgroundColor: mobileTheme.colors.primary, alignItems: 'center', justifyContent: 'center' },
   primaryText: { fontSize: 17, fontWeight: '700', color: mobileTheme.colors.primaryText },
-});
+}));

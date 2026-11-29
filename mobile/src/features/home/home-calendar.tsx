@@ -1,3 +1,4 @@
+import { useMobileTheme } from '@/src/ui/appearance-provider';
 import { measureStartup } from '../startup/startup-timing';
 import { useExternalCalendar } from '../calendar/use-external-calendar';
 import { mergeCalendarEvents } from '../calendar/calendar-read';
@@ -11,15 +12,17 @@ import { personalCalendarMessage, readHomeCalendarMonth, type PersonalCalendarEv
 import type { BriefingSchedule } from '@/src/platform/worklog-api';
 import { CALENDAR_WEEKDAYS, calendarDays, calendarTime, eventsOnDay, seoulDate, shiftDay, shiftMonth } from './home-calendar-model';
 import { ScheduleReminderWarning } from './schedule-reminder-label';
-import { captureBlue, homeControl, homePalette, type HomePalette } from '@/src/ui/theme';
+import { captureBlue, homeControl, type HomePalette } from '@/src/ui/theme';
 import { LineIcon } from '@/src/ui/line-icon';
 
-export function HomeCalendar({ repeatingWorks = [], onOpenRepeating, revision, today, fallback, onOpenCalendar, palette = homePalette(false), todayRevision = 0, onAgendaLayout, renderSchedule, focusId, focusDate, onTodayCount }: {
+export function HomeCalendar({ repeatingWorks = [], onOpenRepeating, revision, today, fallback, onOpenCalendar, palette: paletteOverride, todayRevision = 0, onAgendaLayout, renderSchedule, focusId, focusDate, onTodayCount }: {
   repeatingWorks?: RepeatingWork[]; onOpenRepeating?(id:string,date?:string): void;
   revision: number; today: string; fallback: BriefingSchedule[]; onOpenCalendar(day?: string, create?: boolean): void; onTodayCount(count: number | null): void;
   palette?: HomePalette; todayRevision?: number; onAgendaLayout?(y: number): void;
   renderSchedule(schedule: BriefingSchedule): ReactNode; focusId?: string | null; focusDate?: string;
 }) {
+  const { palette: themePalette } = useMobileTheme();
+  const palette = paletteOverride ?? themePalette;
   const { client, config, session } = usePlatform();
   const [selected, setSelected] = useState(today), [expanded, setExpanded] = useState(false);
   const [opened, setOpened] = useState<string | null>(null), [reload, setReload] = useState(0);

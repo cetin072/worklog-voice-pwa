@@ -20,7 +20,7 @@ function harness(check, openURL = async () => {}, timeout = 5000) {
     updateSession: session, openUpdateStore, Linking: {
       _validateURL(url) { assert.equal(typeof url, 'string'); },
       openURL(url) { this._validateURL(url); return openURL(url); },
-    }, styles: new Proxy({}, { get: (_o, key) => key }),
+    }, themedStyles: {}, useThemeStyles: () => new Proxy({}, { get: (_o, key) => key }),
   };
   for (const type of ['Modal', 'View', 'Text', 'ScrollView', 'Pressable']) scope[type] = type;
   const Component = new Function('scope', `with(scope) { ${compiled} }`)(scope);

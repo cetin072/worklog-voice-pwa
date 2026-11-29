@@ -36,6 +36,7 @@ export function homeHarness(context) {
   useReminderStatus: () => '알림 확인 필요', messageTone: 'info', agendaTop: {current:0}, agendaOffset: {current:0}, taskTop: {current:0}, calendarTodayRevision: 0,
   clearMessage() {}, setSavedReminder() {}, focusHomeTasks(key) { base.setTaskFilter(key); }, focusTodayAgenda() {}, openPersonalCalendar() {}, setMeetingReturn() {},
   styles: new Proxy({}, { get: (_o, key) => key }), sectionToneStyles: {},
+  themedStyles: {}, useThemeStyles: () => base.styles,
   CompactReminderLabel: props => node('Pressable', { onPress: props.onPress, accessibilityLabel: `${props.title} 알림 확인 필요` }, '알림 확인 필요'),
   ScheduleReminderLabel: props => node('Text', {}, '알림 확인 필요'), MeetingRecordingBanner: () => null,
   CalendarExportPreview: () => null, CaptureImportButton: props => node('CaptureImportButton', props),

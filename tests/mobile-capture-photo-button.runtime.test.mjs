@@ -1,3 +1,4 @@
+import { mobileUiMock } from './helpers/mobile-ui-mock.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -18,7 +19,7 @@ function harness({disabled=false,cancel=false,compact=true}={}) {
   './capture-gallery':{importCaptureFromGallery:async(owner,current,open)=>{calls.push(owner);await new Promise(r=>finish=r);if(!cancel&&current())open('a'.repeat(64));}},
  };
  const exports={};const code=ts.transpileModule(readFileSync('mobile/src/features/capture/capture-import-button.tsx','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;
- vm.runInNewContext(code,{exports,require:n=>{assert.ok(modules[n],n);return modules[n];}});
+ vm.runInNewContext(code,{exports,require:n=>{const result=mobileUiMock(n,modules['react-native'],modules[n])??modules[n];assert.ok(result,n);return result;}});
  const tree=exports.CaptureImportButton({compact,disabled});
  return {tree,pushes,calls,finish:()=>finish?.(),unmount:()=>effects.forEach(x=>x?.())};
 }

@@ -1,3 +1,4 @@
+import { mobileUiMock } from './helpers/mobile-ui-mock.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -31,7 +32,7 @@ test('settings owns OAuth; disconnected schedules are hidden; mounted export rea
       useRef:init=>{const i=cursor++;if(!(i in slots))slots[i]={current:init};return slots[i];},useEffect:()=>{}};React.default=React;
     const native=Object.fromEntries(['Image','Modal','Pressable','ScrollView','Text','View'].map(k=>[k,k]));native.StyleSheet={create:v=>v};
     const exp={};const code=ts.transpileModule(readFileSync(path,'utf8'),{compilerOptions:{jsx:ts.JsxEmit.React,module:ts.ModuleKind.CommonJS}}).outputText;
-    new Function('require','exports',code)(mod=>mod==='react'?React:mod==='react/jsx-runtime'?{}:mod==='react-native'?native:mod.includes('home-reminder-status')?{useCalendarScheduleId:()=>row.id}:mod.includes('use-calendar-connection')?{useCalendarConnection:()=>service}:mod.includes('use-external-calendar')?{useExternalCalendar:(_month,_revision,enabled)=>{if(enabled)refreshEnabled=true;return {refresh:()=>refreshes++,loading:false};}}:mod.includes('home-calendar-model')?{seoulDate:()=> '2026-11-18'}:mod.includes('calendar-end-picker')?{CalendarEndPicker:'CalendarEndPicker',calendarDateLabel:()=> '2026년 11월 2일 오전 10시'}:mod.includes('platform-provider')?{usePlatform:()=>platform}:mod.includes('snapshot')?{reminderSessionEpoch:{capture:()=>()=>true}}:mod.includes('calendar-record-source')?entryModule:mod.includes('calendar-source')?sourceModule:{CALENDAR_PERMISSION_NOTICE:'선택한 일정 한 건'},exp);
+    new Function('require','exports',code)(mod=>mobileUiMock(mod,native)??(mod==='react'?React:mod==='react/jsx-runtime'?{}:mod==='react-native'?native:mod.includes('home-reminder-status')?{useCalendarScheduleId:()=>row.id}:mod.includes('use-calendar-connection')?{useCalendarConnection:()=>service}:mod.includes('use-external-calendar')?{useExternalCalendar:(_month,_revision,enabled)=>{if(enabled)refreshEnabled=true;return {refresh:()=>refreshes++,loading:false};}}:mod.includes('home-calendar-model')?{seoulDate:()=> '2026-11-18'}:mod.includes('calendar-end-picker')?{CalendarEndPicker:'CalendarEndPicker',calendarDateLabel:()=> '2026년 11월 2일 오전 10시'}:mod.includes('platform-provider')?{usePlatform:()=>platform}:mod.includes('snapshot')?{reminderSessionEpoch:{capture:()=>()=>true}}:mod.includes('calendar-record-source')?entryModule:mod.includes('calendar-source')?sourceModule:{CALENDAR_PERMISSION_NOTICE:'선택한 일정 한 건'}),exp);
     return ()=>{cursor=0;return exp[name](props);};
   }
   const render=component('mobile/src/features/calendar/calendar-export-preview.tsx','CalendarExportPreview',{scheduleId:row.id,title:'snapshot'});
@@ -96,7 +97,7 @@ test('real server confirmed projection reaches actual Home Calendar entry; tenta
   const node=file.statements.find(s=>ts.isFunctionDeclaration(s)&&s.name?.text==='ScheduleRows');assert.ok(node);
   const code=ts.transpileModule(ts.createPrinter().printNode(ts.EmitHint.Unspecified,node,file),{compilerOptions:{jsx:ts.JsxEmit.React,module:ts.ModuleKind.CommonJS}}).outputText;
   const React={createElement:(type,props,...children)=>({type,props:{...props,children}})};
-  const rows=new Function('React','styles','formatSchedule','ScheduleReminderLabel','CalendarExportPreview','View','Text',code+';return ScheduleRows;')(React,{},()=>'', 'ScheduleReminderLabel','CalendarExportPreview','View','Text');
+  const rows=new Function('React','themedStyles','useThemeStyles','formatSchedule','ScheduleReminderLabel','CalendarExportPreview','View','Text',code+';return ScheduleRows;')(React,{},()=>({}),()=>'', 'ScheduleReminderLabel','CalendarExportPreview','View','Text');
   const all=n=>!n||typeof n!=='object'?[]:Array.isArray(n)?n.flatMap(all):[n,...all(n.props.children)];
   const tree=rows({schedules:brief.schedules.today,empty:'none',palette:{},onReminder(){}});
   const entries=all(tree).filter(n=>n.type==='CalendarExportPreview');

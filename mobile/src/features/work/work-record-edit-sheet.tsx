@@ -1,11 +1,14 @@
+import { ThemedIndicator as ActivityIndicator, ThemedText as Text, ThemedTextInput as TextInput } from '@/src/ui/themed-controls';
+import { createThemedStyles } from '@/src/ui/theme';
+import { useThemeStyles } from '@/src/ui/appearance-provider';
 import { folderPath, type WorkFolder } from './work-folders-store';
 import type { EditDestination } from './work-record-destination';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { mobileTheme } from '@/src/ui/theme';
+
 
 export type WorkRecordEditSheetProps = Readonly<{
   visible: boolean;
@@ -83,6 +86,7 @@ export function WorkRecordEditSheet({
   onRepeat,
   folderDestination,
 }: WorkRecordEditSheetProps) {
+  const styles = useThemeStyles(themedStyles);
   const insets = useSafeAreaInsets();
   const titleInput = useRef<TextInput>(null);
   const titleFocused = useRef(false);
@@ -255,20 +259,20 @@ export function WorkRecordEditSheet({
   </Modal>;
 }
 
-const styles = StyleSheet.create({
-  backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(17,24,39,0.42)' },
+const themedStyles = createThemedStyles(mobileTheme => StyleSheet.create({
+  backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: mobileTheme.colors.scrim },
   sheet: { gap: 10, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 18, paddingTop: 10, paddingBottom: 18, backgroundColor: mobileTheme.colors.surface, borderWidth: 1, borderColor: mobileTheme.colors.border },
-  dragHandle: { width: 44, height: 5, alignSelf: 'center', borderRadius: 999, backgroundColor: '#d1d5db', marginBottom: 2 },
+  dragHandle: { width: 44, height: 5, alignSelf: 'center', borderRadius: 999, backgroundColor: mobileTheme.colors.border, marginBottom: 2 },
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   headCopy: { flex: 1, minWidth: 0, gap: 2 },
   title: { fontSize: 19, fontWeight: '900', color: mobileTheme.colors.text },
   close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 12 },
   closeText: { fontSize: 28, lineHeight: 30, color: mobileTheme.colors.textSecondary },
-  loading: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 9 },
+  loading: { minHeight: mobileTheme.size.touchTarget, flexDirection: 'row', alignItems: 'center', gap: 9 },
   label: { fontSize: 12, fontWeight: '800', color: mobileTheme.colors.textSecondary },
   kindSection: { gap: 7 },
   kindRow: { flexDirection: 'row', gap: 8 },
-  kindChoice: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: mobileTheme.colors.border, borderRadius: 12, backgroundColor: mobileTheme.colors.surface },
+  kindChoice: { flex: 1, minHeight: mobileTheme.size.touchTarget, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: mobileTheme.colors.border, borderRadius: 12, backgroundColor: mobileTheme.colors.surface },
   kindChoiceActive: { borderColor: mobileTheme.colors.primary, backgroundColor: mobileTheme.colors.neutralBackground },
   kindChoiceText: { fontSize: 13, fontWeight: '800', color: mobileTheme.colors.textSecondary, textAlign: 'center' },
   kindChoiceTextActive: { color: mobileTheme.colors.primary },
@@ -280,7 +284,7 @@ const styles = StyleSheet.create({
   pickerText: { fontSize: 16, color: mobileTheme.colors.text },
   placeholder: { color: mobileTheme.colors.textMuted },
   pickerBox: { borderWidth: 1, borderColor: mobileTheme.colors.border, borderRadius: mobileTheme.radius.control, overflow: 'hidden', backgroundColor: mobileTheme.colors.surface },
-  pickerDone: { minHeight: 40, alignItems: 'center', justifyContent: 'center', borderTopWidth: 1, borderTopColor: mobileTheme.colors.border },
+  pickerDone: { minHeight: mobileTheme.size.touchTarget, alignItems: 'center', justifyContent: 'center', borderTopWidth: 1, borderTopColor: mobileTheme.colors.border },
   pickerDoneText: { color: mobileTheme.colors.link, fontSize: 13, fontWeight: '800' },
   helpRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   help: { flexShrink: 1, fontSize: 12, color: mobileTheme.colors.textMuted, lineHeight: 18 },
@@ -288,7 +292,7 @@ const styles = StyleSheet.create({
   status: { minHeight: 22, fontSize: 13, fontWeight: '800', color: mobileTheme.colors.textSecondary, lineHeight: 19 },
   statusSuccess: { color: mobileTheme.colors.success },
   statusError: { color: mobileTheme.colors.danger },
-  retry: { minHeight: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 10, borderWidth: 1, borderColor: mobileTheme.colors.border, backgroundColor: mobileTheme.colors.surface },
+  retry: { minHeight: mobileTheme.size.touchTarget, alignItems: 'center', justifyContent: 'center', borderRadius: 10, borderWidth: 1, borderColor: mobileTheme.colors.border, backgroundColor: mobileTheme.colors.surface },
   retryText: { fontSize: 13, fontWeight: '800', color: mobileTheme.colors.link },
   actions: { flexDirection: 'row', gap: 10, paddingTop: 4 },
   secondary: { flex: 1, minHeight: 50, paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center', borderRadius: 12, borderWidth: 1, borderColor: mobileTheme.colors.border, backgroundColor: mobileTheme.colors.surface },
@@ -296,4 +300,4 @@ const styles = StyleSheet.create({
   primary: { flex: 1.2, minHeight: 50, paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: mobileTheme.colors.primary },
   primaryText: { color: mobileTheme.colors.primaryText, fontSize: 13, fontWeight: '800' },
   disabled: { opacity: 0.5 },
-});
+}));

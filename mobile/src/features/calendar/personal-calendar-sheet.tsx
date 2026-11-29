@@ -1,15 +1,18 @@
+import { ThemedIndicator as ActivityIndicator, ThemedText as Text, ThemedTextInput as TextInput } from '@/src/ui/themed-controls';
+import { createThemedStyles } from '@/src/ui/theme';
+import { useThemeStyles } from '@/src/ui/appearance-provider';
 import { useExternalCalendar } from './use-external-calendar';
 import { mergeCalendarEvents } from './calendar-read';
-import {recordRowStyles} from '@/src/ui/record-row-styles';
+import {recordRowStyles as recordRowThemes} from '@/src/ui/record-row-styles';
 import { recurringCalendarEvents } from '../recurring/recurrence-calendar';
 import type { RepeatingWork } from '../recurring/recurrence-model';
 import {useEffect,useRef,useState} from 'react';
-import {ActivityIndicator,AppState,Alert,KeyboardAvoidingView,Modal,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
+import { AppState, Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import * as Crypto from 'expo-crypto';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {usePlatform} from '@/src/providers/platform-provider';
-import {mobileTheme} from '@/src/ui/theme';
+
 import {personalCalendarRequest,personalCalendarMessage,personalEventsForMonth,type CalendarMonth,type PersonalCalendarEvent} from './personal-calendar-api';
 const dateKey=(v: string)=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(v));
 const timeKey=(v: string)=>new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit'}).format(new Date(v));
@@ -21,6 +24,8 @@ function newCalendarDraft(date: string): Draft {
     date, time: '', endDate: '', endTime: '', location: '', description: '' };
 }
 export function PersonalCalendarSheet({onClose,onSaved,initialDate,startInDraft=false,repeatingWorks=[],onOpenRepeating}: {repeatingWorks?: RepeatingWork[];onOpenRepeating?(id:string,date?:string):void;onClose(): void;onSaved(): void;initialDate?: string;startInDraft?: boolean}) {
+  const styles = useThemeStyles(themedStyles);
+  const recordRowStyles = useThemeStyles(recordRowThemes);
  const {client,config,session}=usePlatform(),insets=useSafeAreaInsets();
  const live=useRef(true),sequence=useRef(0),flight=useRef(false),owner=session?.user.id;
  const [month,setMonth]=useState(()=>(initialDate||dateKey(new Date().toISOString())).slice(0,7));
@@ -91,4 +96,4 @@ export function PersonalCalendarSheet({onClose,onSaved,initialDate,startInDraft=
   </ScrollView>
  </KeyboardAvoidingView></Modal>;
 }
-const styles=StyleSheet.create({eventActions:{flexDirection:'row',gap:6,alignSelf:'flex-end'},root:{flex:1,paddingHorizontal:20,backgroundColor:mobileTheme.colors.surface},content:{gap:14,paddingBottom:24},row:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',flexWrap:'wrap',gap:8},heading:{fontSize:22,fontWeight:'700',flexShrink:1},label:{fontSize:16,fontWeight:'600',marginBottom:6},help:{color:mobileTheme.colors.textSecondary,marginVertical:10},error:{color:mobileTheme.colors.danger,marginVertical:10},input:{borderWidth:1,borderColor:mobileTheme.colors.border,borderRadius:12,padding:12,minHeight:48},button:{minHeight:46,paddingHorizontal:12,justifyContent:'center',borderWidth:1,borderColor:mobileTheme.colors.border,borderRadius:12},link:{color:mobileTheme.colors.link,fontWeight:'600'},disabled:{opacity:0.45},event:{paddingVertical:12,borderBottomWidth:1,borderColor:mobileTheme.colors.borderSubtle,gap:6}});
+const themedStyles = createThemedStyles(mobileTheme => StyleSheet.create({eventActions:{flexDirection:'row',gap:6,alignSelf:'flex-end'},root:{flex:1,paddingHorizontal:20,backgroundColor:mobileTheme.colors.surface},content:{gap:14,paddingBottom:24},row:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',flexWrap:'wrap',gap:8},heading:{fontSize:22,fontWeight:'700',flexShrink:1},label:{fontSize:16,fontWeight:'600',marginBottom:6},help:{color:mobileTheme.colors.textSecondary,marginVertical:10},error:{color:mobileTheme.colors.danger,marginVertical:10},input:{borderWidth:1,borderColor:mobileTheme.colors.border,borderRadius:12,padding:12,minHeight:48},button:{minHeight:46,paddingHorizontal:12,justifyContent:'center',borderWidth:1,borderColor:mobileTheme.colors.border,borderRadius:12},link:{color:mobileTheme.colors.link,fontWeight:'600'},disabled:{opacity:0.45},event:{paddingVertical:12,borderBottomWidth:1,borderColor:mobileTheme.colors.borderSubtle,gap:6}}));

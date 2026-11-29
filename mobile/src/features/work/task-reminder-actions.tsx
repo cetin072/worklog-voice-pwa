@@ -1,8 +1,11 @@
+import { ThemedText as Text } from '@/src/ui/themed-controls';
+import { createThemedStyles } from '@/src/ui/theme';
+import { useThemeStyles } from '@/src/ui/appearance-provider';
 import { useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 
-import { mobileTheme } from '@/src/ui/theme';
+
 import { seoulDate, shiftDay } from '@/src/features/home/home-calendar-model';
 
 type Props = Readonly<{
@@ -26,6 +29,7 @@ function afterDays(days: number) {
 
 /** Secondary actions only: the primary home-row action remains completion. */
 export function TaskReminderActions({ busy = false, hasAttention = false, onPostpone, onAttention, onClearAttention, attentionDate }: Props) {
+  const styles = useThemeStyles(themedStyles);
   const [pickerAction, setPickerAction] = useState<PickerAction>(null);
   const [pickerDate, setPickerDate] = useState(() => new Date());
 
@@ -73,17 +77,17 @@ export function TaskReminderActions({ busy = false, hasAttention = false, onPost
   </View>;
 }
 
-const styles = StyleSheet.create({
+const themedStyles = createThemedStyles(mobileTheme => StyleSheet.create({
   section: { gap: 8, paddingTop: 16, borderTopWidth: 1, borderTopColor: mobileTheme.colors.border },
   title: { fontSize: 15, fontWeight: '900', color: mobileTheme.colors.text },
   help: { fontSize: 12, lineHeight: 18, color: mobileTheme.colors.textMuted },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  action: { minHeight: 42, justifyContent: 'center', paddingHorizontal: 11, borderWidth: 1, borderColor: mobileTheme.colors.border, borderRadius: 11, backgroundColor: mobileTheme.colors.surface },
+  action: { minHeight: mobileTheme.size.touchTarget, justifyContent: 'center', paddingHorizontal: 11, borderWidth: 1, borderColor: mobileTheme.colors.border, borderRadius: 11, backgroundColor: mobileTheme.colors.surface },
   actionText: { fontSize: 12, fontWeight: '800', color: mobileTheme.colors.link },
-  clear: { minHeight: 42, justifyContent: 'center', paddingHorizontal: 11, borderWidth: 1, borderColor: mobileTheme.colors.border, borderRadius: 11 },
+  clear: { minHeight: mobileTheme.size.touchTarget, justifyContent: 'center', paddingHorizontal: 11, borderWidth: 1, borderColor: mobileTheme.colors.border, borderRadius: 11 },
   clearText: { fontSize: 12, fontWeight: '800', color: mobileTheme.colors.textSecondary },
   picker: { gap: 6, borderWidth: 1, borderColor: mobileTheme.colors.border, borderRadius: 12, padding: 8 },
-  done: { minHeight: 40, alignItems: 'center', justifyContent: 'center', borderTopWidth: 1, borderTopColor: mobileTheme.colors.border },
+  done: { minHeight: mobileTheme.size.touchTarget, alignItems: 'center', justifyContent: 'center', borderTopWidth: 1, borderTopColor: mobileTheme.colors.border },
   doneText: { color: mobileTheme.colors.link, fontSize: 13, fontWeight: '800' },
   disabled: { opacity: 0.5 },
-});
+}));

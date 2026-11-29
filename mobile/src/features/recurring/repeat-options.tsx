@@ -1,9 +1,13 @@
+import { ThemedText as Text, ThemedTextInput as TextInput } from '@/src/ui/themed-controls';
+import { createThemedStyles } from '@/src/ui/theme';
+import { useThemeStyles } from '@/src/ui/appearance-provider';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { mobileTheme } from '@/src/ui/theme';
+import { Pressable, StyleSheet, View } from 'react-native';
+
 import { REPEAT_LABEL, type RepeatRule } from './recurrence-model';
 
 export function RepeatOptions({ value, anchor, disabled, onChange }: { value: RepeatRule | null; anchor: string; disabled?: boolean; onChange(rule: RepeatRule | null): void }) {
+  const s = useThemeStyles(themedStyles);
   const [open,setOpen] = useState(!!value);
   const change = (patch: Partial<RepeatRule>) => onChange({ kind:'weekly',interval:1,weekdays:[5],unit:'day',anchor,...value,...patch });
   return <View style={s.root}>
@@ -16,5 +20,8 @@ export function RepeatOptions({ value, anchor, disabled, onChange }: { value: Re
       </> : null}</View> : null}
   </View>;
 }
-const c=mobileTheme.colors;
-const s=StyleSheet.create({root:{gap:8},row:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',gap:6},button:{minHeight:48,paddingHorizontal:12,justifyContent:'center',borderWidth:1,borderColor:c.border,borderRadius:mobileTheme.radius.control},selected:{backgroundColor:c.todayBackground,borderColor:c.todayBorder},label:{fontSize:15,color:c.text},meta:{fontSize:13,color:c.textSecondary},input:{minWidth:65,minHeight:48,borderWidth:1,borderColor:c.border,borderRadius:12,paddingHorizontal:12,fontSize:16,color:c.text}});
+
+const themedStyles = createThemedStyles(mobileTheme => {
+  const c=mobileTheme.colors;
+  return StyleSheet.create({root:{gap:8},row:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',gap:6},button:{minHeight:48,paddingHorizontal:12,justifyContent:'center',borderWidth:1,borderColor:c.border,borderRadius:mobileTheme.radius.control},selected:{backgroundColor:c.todayBackground,borderColor:c.todayBorder},label:{fontSize:15,color:c.text},meta:{fontSize:13,color:c.textSecondary},input:{minWidth:65,minHeight:48,borderWidth:1,borderColor:c.border,borderRadius:12,paddingHorizontal:12,fontSize:16,color:c.text}});
+});

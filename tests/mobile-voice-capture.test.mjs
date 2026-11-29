@@ -123,7 +123,7 @@ test('Quick Voice keeps a separate top control and left-center-right orbital con
   assert.doesNotMatch(recorderSource, /quickAuxiliaryControls/);
   assert.match(recorderSource, /accessibilityLabel="녹음 취소"/);
   assert.match(recorderSource, /cancelQuickVoice/);
-  assert.match(recorderSource, /quickMicActive: \{ backgroundColor: '#b91c1c'/);
+  assert.match(recorderSource, /quickMicActive: \{ backgroundColor: mobileTheme\.colors\.recording/);
   assert.match(recorderSource, /recordingElapsedMs/);
   assert.match(recorderSource, /● 녹음 중 ·/);
   assert.match(recorderSource, /quickMicTimer/);

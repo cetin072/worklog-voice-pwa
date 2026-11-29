@@ -1,7 +1,10 @@
+import { ThemedButton as Button, ThemedText as Text } from '@/src/ui/themed-controls';
+import { createThemedStyles } from '@/src/ui/theme';
+import { useMobileTheme, useThemeStyles } from '@/src/ui/appearance-provider';
 import { useEffect, useRef, useState } from 'react';
-import { Button, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
-import { mobileTheme } from '@/src/ui/theme';
+
 import type { PlatformSupabaseClient } from '@/src/platform/supabase';
 import type { ConfirmedSchedule } from './schedule-reminder-coordinator';
 import { findWorklogReminder, confirmWorklogReminder, type ReminderTarget } from './worklog-reminder-adapter';
@@ -35,6 +38,8 @@ function calendarTime(value: Date) {
 
 /** Explicit confirmation never edits a record's kind, deadline or original text. */
 export function WorklogReminderSheet({ client, target, onClose }: { client: PlatformSupabaseClient; target: ReminderTarget; onClose(): void }) {
+  const styles = useThemeStyles(themedStyles);
+  const { colors } = useMobileTheme();
   const [evidence, setEvidence] = useState<ReminderEvidence | null>(null);
   const [schedule, setSchedule] = useState<ConfirmedSchedule | null>(null);
   const [reload, setReload] = useState(0);
@@ -107,7 +112,7 @@ export function WorklogReminderSheet({ client, target, onClose }: { client: Plat
     finally { gate.current = false; if (alive.current) setBusy(false); }
   }
   const label = schedule ? reminderLabel(schedule.id, evidence, Date.now(), schedule.startsAt) : ready ? '이 기기 알림 없음 · 설정' : '알림 확인 필요';
-  const status = reminderPresentation(label);
+  const status = reminderPresentation(label, colors);
   return <Modal visible animationType="slide" onRequestClose={() => { if (!busy) onClose(); }}>
     <ScrollView contentContainerStyle={{ padding: 24, gap: 16, paddingTop: 60 }}>
       <Text style={{ fontSize: 24, fontWeight: '700' }}>알림 설정</Text>
@@ -138,28 +143,28 @@ export function WorklogReminderSheet({ client, target, onClose }: { client: Plat
         </View> : null}
       </View> : null}
       <View style={{ padding: 16, borderRadius: 14, gap: 8, backgroundColor: status.background, borderWidth: 1, borderColor: status.border }}><Text style={{ fontSize: 19, fontWeight: '800', color: status.color }}>{status.title}</Text><Text style={{ fontSize: 15, color: status.color }}>{label}</Text></View>
-      <Text accessibilityLiveRegion="polite" style={{ fontSize: 15, color: '#334155', lineHeight: 23 }}>{message}</Text>
+      <Text accessibilityLiveRegion="polite" style={{ fontSize: 15, color: colors.text, lineHeight: 23 }}>{message}</Text>
       {!ready ? <Button title="일정 다시 조회" onPress={() => setReload((value) => value + 1)} /> : null}
-      <Text style={{ color: '#475569', fontSize: 14, lineHeight: 22 }}>시작 시·30분 전·1일 전 중 필요한 알림을 선택하세요. 지난 시각은 예약하지 않습니다.</Text>
+      <Text style={{ color: colors.textMuted, fontSize: 14, lineHeight: 22 }}>시작 시·30분 전·1일 전 중 필요한 알림을 선택하세요. 지난 시각은 예약하지 않습니다.</Text>
       {([0, 30, 1440] as const).map((offset) => {
         const reserved = Boolean(schedule && reminderOffsetReserved(schedule.id, evidence, offset, schedule.startsAt));
         const title = offset === 0 ? '시작 시' : offset === 30 ? '30분 전' : '1일 전';
         const disabled = busy || !ready || (!schedule && (!date || !time));
-        return <Pressable key={offset} accessibilityRole="button" accessibilityLabel={`${title} 알림 ${reserved ? '예약됨, 다시 확인' : '설정'}`} disabled={disabled} onPress={() => void reserve(offset)} style={[styles.alarmChoice, reserved ? styles.alarmReserved : null, disabled ? styles.disabled : null]}><Text style={styles.alarmTitle}>{title}</Text><Text style={{ color: reserved ? '#047857' : '#1d4ed8', fontWeight: '700' }}>{reserved ? '✓ 예약됨 · 다시 확인' : '알림 설정 ›'}</Text></Pressable>;
+        return <Pressable key={offset} accessibilityRole="button" accessibilityLabel={`${title} 알림 ${reserved ? '예약됨, 다시 확인' : '설정'}`} disabled={disabled} onPress={() => void reserve(offset)} style={[styles.alarmChoice, reserved ? styles.alarmReserved : null, disabled ? styles.disabled : null]}><Text style={styles.alarmTitle}>{title}</Text><Text style={{ color: reserved ? colors.success : colors.link, fontWeight: '700' }}>{reserved ? '✓ 예약됨 · 다시 확인' : '알림 설정 ›'}</Text></Pressable>;
       })}
-      <Button color="#475569" title="휴대폰 알림 권한 설정" onPress={() => void Linking.openSettings().catch(() => setMessage('휴대폰 설정에서 업무수첩 QA 알림 권한을 확인해주세요.'))} />
-      <Button color="#475569" title="정확한 알람 권한 설정" onPress={() => void openExactAlarmPermissionSettings().catch(() => setMessage('휴대폰 설정에서 정확한 알람 권한을 확인해주세요.'))} />
+      <Button title="휴대폰 알림 권한 설정" onPress={() => void Linking.openSettings().catch(() => setMessage('휴대폰 설정에서 업무수첩 QA 알림 권한을 확인해주세요.'))} />
+      <Button title="정확한 알람 권한 설정" onPress={() => void openExactAlarmPermissionSettings().catch(() => setMessage('휴대폰 설정에서 정확한 알람 권한을 확인해주세요.'))} />
       <Pressable accessibilityRole="button" disabled={busy} onPress={onClose} style={styles.alarmChoice}><Text style={styles.alarmTitle}>닫기</Text></Pressable>
     </ScrollView>
   </Modal>;
 }
 
-const styles = StyleSheet.create({
-  alarmChoice: { minHeight: 64, padding: 16, borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 14, backgroundColor: '#f8fafc', gap: 6 },
-  alarmReserved: { backgroundColor: '#ecfdf5', borderColor: '#6ee7b7' },
-  alarmTitle: { color: '#0f172a', fontSize: 17, fontWeight: '700' },
+const themedStyles = createThemedStyles(mobileTheme => StyleSheet.create({
+  alarmChoice: { minHeight: 64, padding: 16, borderWidth: 1, borderColor: mobileTheme.colors.border, borderRadius: 14, backgroundColor: mobileTheme.colors.neutralBackground, gap: 6 },
+  alarmReserved: { backgroundColor: mobileTheme.colors.successBackground, borderColor: mobileTheme.colors.successBorder },
+  alarmTitle: { color: mobileTheme.colors.text, fontSize: 17, fontWeight: '700' },
   pickerTrigger: { minHeight: 50, justifyContent: 'center', paddingHorizontal: 14, borderWidth: 1, borderColor: mobileTheme.colors.border, borderRadius: 12, backgroundColor: mobileTheme.colors.surface },
   pickerText: { fontSize: 16, color: mobileTheme.colors.text },
   placeholder: { color: mobileTheme.colors.textMuted },
   disabled: { opacity: 0.5 },
-});
+}));

@@ -1,3 +1,4 @@
+import { mobileUiMock } from './helpers/mobile-ui-mock.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {register,createRequire} from 'node:module';
@@ -35,7 +36,7 @@ test('actual calendar sheet saves a standalone all-day event, retains failed inp
  let externalConnection=null;
  const externalHook=externalCalendarHook(React,native,()=>externalConnection);
  const exp={},code=ts.transpileModule(readFileSync('mobile/src/features/calendar/personal-calendar-sheet.tsx','utf8'),{compilerOptions:{jsx:ts.JsxEmit.React,module:ts.ModuleKind.CommonJS}}).outputText;
- new Function('React','require','exports',code)(React,m=>m==='react'?React:m==='react-native'?native:m.includes('datetimepicker')?{default:'Picker'}:m==='expo-crypto'?{randomUUID:()=> 'stable-request'}:m.includes('safe-area')?{useSafeAreaInsets:()=>({top:0,bottom:0})}:m.includes('use-external-calendar')?externalHook:m.endsWith('calendar-read')?read:m.includes('platform-provider')?{usePlatform:()=>platform}:m.includes('personal-calendar-api')?boundary:m.includes('record-row-styles')?{recordRowStyles:{taskTitle:'memoTitle',taskMeta:'memoMeta',inlineEdit:'memoEdit',inlineEditText:'memoEditText',inlineDelete:'memoDelete',inlineDeleteText:'memoDeleteText'}}:{mobileTheme:{colors:{}}},exp);
+ new Function('React','require','exports',code)(React,m=>mobileUiMock(m,native)??(m==='react'?React:m==='react-native'?native:m.includes('datetimepicker')?{default:'Picker'}:m==='expo-crypto'?{randomUUID:()=> 'stable-request'}:m.includes('safe-area')?{useSafeAreaInsets:()=>({top:0,bottom:0})}:m.includes('use-external-calendar')?externalHook:m.endsWith('calendar-read')?read:m.includes('platform-provider')?{usePlatform:()=>platform}:m.includes('personal-calendar-api')?boundary:m.includes('record-row-styles')?{recordRowStyles:{taskTitle:'memoTitle',taskMeta:'memoMeta',inlineEdit:'memoEdit',inlineEditText:'memoEditText',inlineDelete:'memoDelete',inlineDeleteText:'memoDeleteText'}}:{mobileTheme:{colors:{}}}),exp);
  function render(){cursor=0;const tree=exp.PersonalCalendarSheet({onSaved:()=>saved+=0,onClose:()=>closed++});const effects=pendingEffects;pendingEffects=[];effects.forEach(x=>x());return tree;}
  const all=n=>!n||typeof n!=='object'?[]:Array.isArray(n)?n.flatMap(all):[n,...all(n.props?.children)];const text=n=>typeof n==='string'?n:Array.isArray(n)?n.map(text).join(''):n&&typeof n==='object'?text(n.props?.children):'';
  const button=label=>{const n=all(render()).find(n=>n.type==='Pressable'&&text(n)===label);assert.ok(n,'button '+label);return n;};

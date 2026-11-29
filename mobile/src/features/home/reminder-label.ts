@@ -1,3 +1,5 @@
+import { defaultAppearanceMode, mobileThemeForMode, type MobileTheme } from '@/src/ui/theme';
+
 export type ReminderEvidence = {
   pending?: boolean;
   permission: 'granted' | 'denied' | 'undetermined';
@@ -18,11 +20,11 @@ export function reminderLabel(scheduleId: string, evidence: ReminderEvidence | n
 }
 
 /** A visible status needs words as well as color; unknown is never presented as unset. */
-export function reminderPresentation(label: string) {
-  if (label.startsWith('이 기기 예약:')) return { title: '알림 예약됨', background: '#ecfdf5', color: '#047857', border: '#6ee7b7' };
-  if (label.includes('알림 없음')) return { title: '알림 미설정', background: '#f1f5f9', color: '#475569', border: '#cbd5e1' };
-  if (label.includes('권한 차단') || label.includes('권한 미허용')) return { title: '알림 권한 필요', background: '#fffbeb', color: '#92400e', border: '#fcd34d' };
-  return { title: '알림 확인 필요', background: '#fffbeb', color: '#92400e', border: '#fcd34d' };
+export function reminderPresentation(label: string, colors: MobileTheme['colors'] = mobileThemeForMode(defaultAppearanceMode).colors) {
+  if (label.startsWith('이 기기 예약:')) return { title: '알림 예약됨', background: colors.successBackground, color: colors.success, border: colors.successBorder };
+  if (label.includes('알림 없음')) return { title: '알림 미설정', background: colors.neutralBackground, color: colors.textMuted, border: colors.border };
+  if (label.includes('권한 차단') || label.includes('권한 미허용')) return { title: '알림 권한 필요', background: colors.todayBackground, color: colors.warning, border: colors.todayBorder };
+  return { title: '알림 확인 필요', background: colors.todayBackground, color: colors.warning, border: colors.todayBorder };
 }
 export function reminderOffsetReserved(scheduleId: string, evidence: ReminderEvidence | null, offset: number, startsAt?: string, now = Date.now()) {
   if (!evidence) return false;

@@ -1,5 +1,6 @@
+import { ThemedText as Text } from '@/src/ui/themed-controls';
 import { useState } from 'react';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 import { ManualWorkInput, type ManualWorkInputValue } from '../work/manual-work-input';
 import { RepeatOptions } from './repeat-options';
 import { newRepeatState, type RepeatRule, type RepeatRevision } from './recurrence-model';

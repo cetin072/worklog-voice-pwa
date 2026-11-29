@@ -1,12 +1,15 @@
+import { ThemedText as Text, ThemedTextInput as TextInput } from '@/src/ui/themed-controls';
+import { createThemedStyles } from '@/src/ui/theme';
+import { useThemeStyles, useMobileTheme } from '@/src/ui/appearance-provider';
 import { useRef, useState } from 'react';
 import { setStringAsync } from 'expo-clipboard';
 import { startActivityAsync } from 'expo-intent-launcher';
 import { openURL } from 'expo-linking';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { TaejangMenuIcon, TaejangMenuTile } from '../../ui/taejang-menu';
-import { mobileTheme } from '../../ui/theme';
-import { workspaceStyles } from '../../ui/workspace-styles';
+
+import { workspaceStyles as workspaceThemes } from '../../ui/workspace-styles';
 
 const requestTitle = '새 모듈 제작 의뢰';
 const recipient = 'cetin072072@gmail.com';
@@ -17,6 +20,9 @@ export function TaejangModuleRequest({ description, onChangeDescription }: {
   description: string;
   onChangeDescription: (value: string) => void;
 }) {
+  const styles = useThemeStyles(themedStyles);
+  const workspaceStyles = useThemeStyles(workspaceThemes);
+  const mobileTheme = useMobileTheme();
   const insets = useSafeAreaInsets();
   const [open, setOpen] = useState(false);
   const [opening, setOpening] = useState(false);
@@ -105,7 +111,7 @@ export function TaejangModuleRequest({ description, onChangeDescription }: {
   </>;
 }
 
-const styles = StyleSheet.create({
+const themedStyles = createThemedStyles(mobileTheme => StyleSheet.create({
   screen: { flex: 1, backgroundColor: mobileTheme.colors.background },
   header: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: mobileTheme.spacing.compact,
@@ -114,8 +120,8 @@ const styles = StyleSheet.create({
   },
   content: { padding: mobileTheme.spacing.page, gap: mobileTheme.spacing.control },
   intro: {
-    gap: mobileTheme.spacing.control, backgroundColor: '#fff5e5', padding: mobileTheme.spacing.card,
-    borderRadius: mobileTheme.radius.card, borderWidth: 1, borderColor: '#f0d8b3', marginBottom: mobileTheme.spacing.compact,
+    gap: mobileTheme.spacing.control, backgroundColor: mobileTheme.colors.todayBackground, padding: mobileTheme.spacing.card,
+    borderRadius: mobileTheme.radius.card, borderWidth: 1, borderColor: mobileTheme.colors.todayBorder, marginBottom: mobileTheme.spacing.compact,
   },
   prompt: { color: mobileTheme.colors.text, fontSize: 21, fontWeight: '800' },
   description: { color: mobileTheme.colors.textSecondary, fontSize: 14 },
@@ -135,4 +141,4 @@ const styles = StyleSheet.create({
   copyActions: { flexDirection: 'row', flexWrap: 'wrap', gap: mobileTheme.spacing.compact },
   buttonText: { color: mobileTheme.colors.primaryText, fontSize: 16, fontWeight: '800' },
   error: { color: mobileTheme.colors.danger, fontSize: 14 },
-});
+}));

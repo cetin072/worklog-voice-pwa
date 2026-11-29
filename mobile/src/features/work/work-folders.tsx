@@ -1,13 +1,16 @@
+import { ThemedText as Text, ThemedTextInput as TextInput } from '@/src/ui/themed-controls';
+import { createThemedStyles } from '@/src/ui/theme';
+import { useThemeStyles } from '@/src/ui/appearance-provider';
 import { WorkDocuments } from './work-documents';
-import { workspaceStyles } from '@/src/ui/workspace-styles';
-import { recordRowStyles } from '@/src/ui/record-row-styles';
+import { workspaceStyles as workspaceThemes } from '@/src/ui/workspace-styles';
+import { recordRowStyles as recordRowThemes } from '@/src/ui/record-row-styles';
 import { RecordCompleteButton } from '@/src/ui/record-complete-button';
 import { useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { randomUUID } from 'expo-crypto';
 import type { PlatformSupabaseClient } from '@/src/platform/supabase';
 import type { BriefingTask } from '@/src/platform/worklog-api';
-import { mobileTheme } from '@/src/ui/theme';
+
 import { seoulDate } from '../home/home-calendar-model';
 import { canMoveFolder, folderPath, loadWorkOverview, organizeRecord, saveFolder, type FolderRecord, type WorkFolder, type WorkOverview, type WorkScope, type WorkSection } from './work-folders-store';
 
@@ -23,6 +26,7 @@ type Props = {
 };
 export function WorkFolders({ client, userId, revision, initialFolder, initialSection = 'tasks', busy: externalBusy,
   onViewChange, onComplete, onJournal, onSearch, onEdit, onDelete, onReminder, onReview, onConvertNote, onAddDocumentTask }: Props) {
+  const styles = useThemeStyles(themedStyles);
   // undefined means all; null explicitly means unclassified (including after conversion).
   const [scope, setScope] = useState<WorkScope>(initialFolder === undefined ? 'all' : initialFolder);
   const [section, setSection] = useState<WorkSection>(initialSection);
@@ -152,13 +156,16 @@ export function WorkFolders({ client, userId, revision, initialFolder, initialSe
     </Modal> : null}
   </View>;
 }
-const styles = StyleSheet.create({
+const themedStyles = createThemedStyles(mobileTheme => {
+  const workspaceStyles = workspaceThemes[mobileTheme.mode];
+  const recordRowStyles = recordRowThemes[mobileTheme.mode];
+  return StyleSheet.create({
   card: workspaceStyles.card, heading: workspaceStyles.heading, refresh: workspaceStyles.refresh,
   link: workspaceStyles.link, title: workspaceStyles.title, text: recordRowStyles.taskTitle, help: recordRowStyles.taskMeta,
   body: { ...recordRowStyles.taskMeta, color: mobileTheme.colors.text }, empty: { ...workspaceStyles.empty, paddingVertical: 20 },
   actions: { flexDirection: 'row', gap: 4, alignItems: 'center' },
   folders: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  folder: { minHeight: 44, width: '48%', flexGrow: 1, flexDirection: 'row', alignItems: 'center', gap: 4, padding: 8, borderWidth: 1, borderColor: mobileTheme.colors.border, borderRadius: 12 },
+  folder: { minHeight: mobileTheme.size.touchTarget, width: '48%', flexGrow: 1, flexDirection: 'row', alignItems: 'center', gap: 4, padding: 8, borderWidth: 1, borderColor: mobileTheme.colors.border, borderRadius: 12 },
   folderName: { ...recordRowStyles.taskMeta, color: mobileTheme.colors.text, flex: 1, fontWeight: '600' },
   count: { ...recordRowStyles.taskMeta, fontWeight: '700', fontVariant: ['tabular-nums'] },
   scopeLabel: { ...recordRowStyles.taskMeta, paddingTop: 6 },
@@ -169,7 +176,7 @@ const styles = StyleSheet.create({
   button: { minHeight: 48, justifyContent: 'center', padding: 10, borderRadius: mobileTheme.radius.control, backgroundColor: mobileTheme.colors.surface, borderWidth: 1, borderColor: mobileTheme.colors.border },
   buttonText: { color: mobileTheme.colors.link, fontSize: 14, fontWeight: '700' }, disabled: { opacity: 0.5 },
   menuButton: { minWidth: 48, minHeight: 48, justifyContent: 'center', paddingHorizontal: 6 },
-  editorOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' }, editorScroll: { flex: 1 },
+  editorOverlay: { flex: 1, backgroundColor: mobileTheme.colors.scrim }, editorScroll: { flex: 1 },
   editorContent: { flexGrow: 1, justifyContent: 'center', padding: 20 },
   editorDialog: { width: '100%', maxWidth: 460, alignSelf: 'center', padding: 20, gap: 12, borderRadius: 16, backgroundColor: mobileTheme.colors.surface },
   input: { minHeight: 48, padding: 12, borderWidth: 1, borderColor: mobileTheme.colors.border, borderRadius: 12, color: mobileTheme.colors.text },
@@ -177,4 +184,5 @@ const styles = StyleSheet.create({
   recordActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
   open: { minHeight: 48, gap: 4, justifyContent: 'center' },
   error: { color: mobileTheme.colors.danger, lineHeight: 22 },
+});
 });
