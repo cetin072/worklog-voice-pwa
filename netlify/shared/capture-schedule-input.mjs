@@ -3,7 +3,7 @@ import { extractScheduleFromText } from './schedule-extract.mjs';
 
 const EVENT = /회의|미팅|약속|면담|상담|방문|만나|교육|행사|예약|식사|출발|도착/;
 const CHANGE = /취소|변경|연기|미뤄|미루|안\s*만나|없던\s*일|안\s*하기|하지\s*(?:말|않)|없(?:어|습|음)|안\s*(?:해|하|가|갈|할)|못\s*(?:가|해|하)|완료|끝났|아니고|대신|어때|어떨|할까|가능|괜찮|\?|？/;
-const DATE = /(20\d{2})[년.\/-]\s*(\d{1,2})[월.\/-]\s*(\d{1,2})일?/;
+const DATE = /(20\d{2})\s*[년.\/-]\s*(\d{1,2})\s*[월.\/-]\s*(\d{1,2})일?/;
 const normalized = s => s.replace(/(20\d{2})[.\/-]\s*(\d{1,2})[.\/-]\s*(\d{1,2})\.?/g, '$1년 $2월 $3일')
   .replace(/오후\s*(1[3-9]|2[0-3])\s*시/g, '$1시');
 const EVENT_FIELD = /^(?:[^\p{L}\p{N}]+\s*|[\p{L}]{1,2}\s+)?((?:행사|교육|공연|세미나|포럼|회의)\s*(?:일시|시작(?:\s*(?:일시|시간))?)|예약\s*(?:일자?|날짜|시간)|방문\s*시간|등록\s*시간|(?:행사\s*)?장소|주소)\s*:\s*(.*)$/u;
@@ -11,6 +11,17 @@ const EVENT_HEADING = /^[^:!?？]{2,100}(?:포럼|세미나|설명회|워크숍|
 const RESERVATION_HEADING = /^(?:\[)?([^\[\]:!?？]{2,100}예약\s*(?:안내|확인))(?:\])?$/;
 const START_VALUE = /^(20\d{2})년\s*(\d{1,2})월\s*(\d{1,2})일(?:\s*\(([월화수목금토일])(?:요일)?\))?\s+(.+)$/;
 const CLOCK = /\b(?:[01]?\d|2[0-3])\s*:\s*[0-5]\d\b/;
+const CHAT_DATE = /^20\d{2}\s*[년.\/-]\s*\d{1,2}\s*[월.\/-]\s*\d{1,2}\s*일?\.?(?:\s*[월화수목금토일]요일)?(?:\s*[>›»❯〉])?$/;
+const CHAT_CLOCK = /(?:^|\s)(?:오전|오후)\s*\d{1,2}:\d{2}$/;
+const EXPIRY_DATE = String.raw`[~～]?\s*20\d{2}\s*[.년/-]\s*\d{1,2}\s*[.월/-]\s*\d{1,2}\s*[.일]?`;
+const FILE_EXPIRY = new RegExp(`^유효\\s*기간\\s*[:：]?\\s*(?:${EXPIRY_DATE})?$`);
+const FILE_EXPIRY_CONTINUATION = new RegExp(`^${EXPIRY_DATE}$`);
+const FILE_METADATA = /^(?:용량\s*[:：]?\s*\d[\d.,]*\s*(?:KB|MB|GB|B)|.+\.(?:pdf|hwp[x]?|doc[x]?|xls[x]?|ppt[x]?|zip))$/i;
+const CHAT_UI = /^(?:채팅.*|메시지(?:를)?\s*입력.*|메시지가\s*삭제되었습니다\.?|읽음|사진)$/;
+const PICKUP = /찾으러\s*(?:가겠습니다|갈게요|갈\s*겁니다)|가지러\s*(?:가겠습니다|갈게요|갈\s*겁니다)/;
+const PICKUP_CLOCK = new RegExp(`^(?:오늘|내일|모레)\\s+(.+?)\\s+(?:제가\\s+)?(?:${PICKUP.source})$`);
+const PICKUP_CONFIRMED = /^(?:(?:넵|네|예|좋습니다|알겠습니다)[,!.~\s]*)?(?:내일\s*)?(?:뵙겠습니다|뵐게요|만나요)[.!~]*$/;
+const PICKUP_CHANGE = /취소|변경|연기|미뤄|미루|대신|아니고|못\s*(?:가|오)|안\s*(?:가|오)|없던\s*일/;
 
 // Read roles rather than brand names: confirmation, title, date/time, and footer.
 const CONFIRMED_BOOKING = /^(?:(?:예약|방문|진료|수강|상담)(?:이|가)?\s*(?:확정|완료)(?:되었습니다|됐습니다)?|(?:확정된|완료된)\s*예약)[.!]?$/;
@@ -163,32 +174,78 @@ function structuredEvent(lines, now, review) {
     reason: 'labeled_event', transcript: title, status: '진행중', followUp: description };
 }
 
-/** Conservative capture input policy. Reuses date Core; never anchors to screenshot time. */
+function confirmedPickup(body, headers, now, review) {
+  const rows = [...new Set(body.filter(line => PICKUP.test(line)).map(line => line.replace(/[.!~～]+$/, '')))];
+  if (!rows.length) return null;
+  const pickup = rows[0];
+  const pickupIndex = body.findIndex(line => PICKUP.test(line));
+  const item = body.slice(0, pickupIndex)
+    .map(line => line.match(/^(?!(?:어디로|어떻게|언제|언제로)\s)([가-힣]{2,12}?)(?:을|를)?\s+(?:가져다|갖다)\s*드리/)?.[1])
+    .findLast(Boolean);
+  const title = item ? `${item} 전달 약속` : '수령 방문 약속';
+  const accepted = body.findLastIndex(line => PICKUP_CONFIRMED.test(line));
+  const header = headers.length === 1 ? normalized(headers[0]).match(DATE) : null;
+  const other = body.filter(line => !PICKUP.test(line) && !PICKUP_CONFIRMED.test(line)).join(' ');
+  if (rows.length !== 1 || !header || !/[월화수목금토일]요일/.test(headers[0])
+      || accepted < pickupIndex || PICKUP_CHANGE.test(body.join(' '))
+      || countKoreanDateSignals(normalized(other), { policy: 'journal' }) || countKoreanTimeSignals(other)
+      || /\d{1,2}\s*시(?:쯤|경|에)?(?=\s|$)|\b\d{1,2}:\d{2}\b/.test(other)
+      || CHANGE.test(body.slice(accepted + 1).join(' '))) {
+    return review('changed_or_multiple_conversations', { title });
+  }
+  const weekday = headers[0].match(/([월화수목금토일])요일/)?.[1];
+  const headerDate = checkedDateKey(+header[1], +header[2], +header[3], weekday);
+  if (!headerDate) return review('invalid_calendar_date', { title });
+  const anchor = `${headerDate}T12:00:00+09:00`;
+  const date = countKoreanDateSignals(normalized(pickup), { policy: 'journal' }) === 1
+    ? parseKoreanDateExpression(normalized(pickup), anchor, { policy: 'journal' })?.key : '';
+  if (!date) return review('ambiguous_date_or_time', { title });
+  const clock = pickup.match(PICKUP_CLOCK)?.[1].replace(/\s*(?:쯤|경|에)$/, '');
+  const time = clock && parseCandidateClock(clock);
+  if (!time || !(/오전|오후|정오|자정/.test(clock) || time.hour > 12 || time.hour === 0)) {
+    return review('ambiguous_time', { title, date });
+  }
+  const hhmm = formatClock(time);
+  const startsAt = `${date}T${hhmm}:00+09:00`;
+  if (!Number.isFinite(Date.parse(now)) || Date.parse(startsAt) <= Date.parse(now)) return review('past_event', { title });
+  return { kind: 'schedule', title, date, time: hhmm, startsAt, description: pickup.slice(0, 200),
+    reason: 'labeled_event', transcript: title, status: '진행중', followUp: pickup.slice(0, 200) };
+}
+
+/** Conservative capture input policy. Reuses date Core; never anchors chat dates to screenshot time. */
 export function captureScheduleInput(ocr, now = new Date().toISOString()) {
-  const lines = String(ocr || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+  const lines = String(ocr || '').split(/\r?\n/).map(x => x.normalize('NFKC').trim()).filter(Boolean);
   if (!lines.length) throw new Error('CAPTURE_NO_TEXT');
-  const headers = lines.filter(x => /^(?:20\d{2}[년.\/-]\s*\d{1,2}[월.\/-]\s*\d{1,2}일?\.?)(?:\s*[월화수목금토일]요일)?$/.test(x));
-  const body = lines.filter(x => !headers.includes(x) && !/^(?:오전|오후)?\s*\d{1,2}:\d{2}(?:\s*[AP]M)?$/.test(x)
-    && !/^채팅|^메시지를 입력|^읽음$|^사진$/.test(x)).map(x => x.replace(/\s+(?:오전|오후)\s*\d{1,2}:\d{2}\s*$/, ''));
+  const clean = lines.filter((line, index) => !FILE_METADATA.test(line) && !FILE_EXPIRY.test(line) && !CHAT_UI.test(line)
+    && !(/^유효\s*기간\s*[:：]?$/.test(lines[index - 1] || '') && FILE_EXPIRY_CONTINUATION.test(line)));
+  const headers = clean.filter(x => CHAT_DATE.test(x));
+  const chatBody = rows => rows.filter(x => !headers.includes(x) && !/^(?:오전|오후)?\s*\d{1,2}:\d{2}(?:\s*[AP]M)?$/.test(x))
+    .map(x => x.replace(/\s+(?:오전|오후)\s*\d{1,2}:\d{2}\s*$/, ''));
+  const body = chatBody(clean);
   const text = normalized(body.join(' '));
-  const eventLine = body.find(x => EVENT.test(x));
+  const eventLine = body.find(x => PICKUP.test(x)) || body.find(x => EVENT.test(x));
   const place = body.find(x => /^(?:장소|위치|주소)\s*[:：]/.test(x));
   // A review record still needs one useful sentence when event wording is unfamiliar.
   const reviewLine = eventLine || body.find(x => countKoreanDateSignals(normalized(x), { policy: 'journal' }) || countKoreanTimeSignals(x)) || body.find(x => x.length >= 6);
   const relevant = [reviewLine, place && place !== reviewLine ? place : ''].filter(Boolean).join(' · ');
   const description = (relevant || '날짜와 약속 내용을 확인해주세요.').slice(0, 200);
   const review = (reason, hint) => ({ kind: 'review', title: hint?.title || description.slice(0, 140), date: '', time: '', description, reason,
-    ...(hint && (hint.date || hint.time) ? { reviewHint: { date: hint.date, time: hint.time } } : {}),
+    ...(hint && (hint.date || hint.time) ? { reviewHint: { date: hint.date || '', time: hint.time || '' } } : {}),
     // Dates stay in a non-parsed existing followUp field, never in transcript.
     reviewContentTitle: true, transcript: '캡처 일정 확인 필요', status: '확인필요', followUp: description });
-  const normalizedLines = lines.map(line => line.normalize('NFKC'));
-  const structured = structuredEvent(normalizedLines, now, review) || confirmedBookingCard(normalizedLines, now, review);
+  if (!clean.length) throw new Error('CAPTURE_NO_TEXT');
+  const structured = structuredEvent(clean, now, review) || confirmedBookingCard(clean, now, review);
   if (structured) return structured;
+  if (lines.some(line => CHAT_CLOCK.test(line))) {
+    const conversation = headers.length === 1 ? chatBody(clean.slice(clean.indexOf(headers[0]) + 1)) : body;
+    const pickup = confirmedPickup(conversation, headers, now, review);
+    if (pickup) return pickup;
+  }
   if (headers.length > 1 || CHANGE.test(text)) return review('changed_or_multiple_conversations');
   if (!EVENT.test(text)) return review('no_confirmed_event');
   const header = headers[0] && normalized(headers[0]).match(DATE);
   const explicit = text.match(DATE);
-  const chatClock = lines.some(x => /(?:^|\s)(?:오전|오후)\s*\d{1,2}:\d{2}$/.test(x));
+  const chatClock = lines.some(x => CHAT_CLOCK.test(x));
   if (!explicit && (!header || !/[월화수목금토일]요일/.test(headers[0]) || !chatClock)) return review('conversation_date_unknown');
   for (const parts of [header, explicit].filter(Boolean)) {
     const checked = new Date(Date.UTC(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3])));
