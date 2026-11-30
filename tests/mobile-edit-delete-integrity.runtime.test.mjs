@@ -41,6 +41,7 @@ function harness() {
     taskBusyId:null, noteBusyId:null, taskStatusInFlight:{current:false},
     recordMutationInFlight:{current:false},
     reminderSessionEpoch:{ capture:()=>()=>true },
+    voiceVocabulary:{rememberEdit(){}},
     getFreshAccessToken:async()=> 'fresh-token',
     updateWorklogDetails:async (_token,input)=>{
       history.edits.push(input);

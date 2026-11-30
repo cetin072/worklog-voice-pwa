@@ -51,6 +51,20 @@ test('normal Korean final result is committed once with Korean locale and eligib
   assert.equal(value.snapshot().committedText, '내일 오전 10시부터 환경 정비 시작');
 });
 
+test('private vocabulary reaches only an installed on-device locale, including recognizer restarts', async () => {
+  const contextualStrings = ['박하늘', '도담센터'];
+  const local = await session({ contextualStrings });
+  local.fake.end();
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(local.fake.starts.length, 2);
+  for (const options of local.fake.starts) assert.deepEqual(options.contextualStrings, contextualStrings);
+  local.value.dispose();
+
+  const fallback = await session({ contextualStrings }, { installedLocales: [] });
+  assert.deepEqual(fallback.fake.starts[0], { locale:'ko-KR', requiresOnDeviceRecognition:false });
+  fallback.value.dispose();
+});
+
 test('multiple final segments and interim replacement produce one natural sentence without duplication', async () => {
   const { fake, value } = await session();
   fake.result('내일', false);
