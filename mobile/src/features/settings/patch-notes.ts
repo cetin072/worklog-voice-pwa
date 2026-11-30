@@ -9,6 +9,12 @@ export type PatchNoteEntry = {
 // Keep only changes that are already merged to main. Development-only notes live in .patch-notes/.
 export const MOBILE_PATCH_NOTES: PatchNoteEntry[] = [
   {
+    date: '2026-12-01',
+    title: '음성 일정 이름 인식 보완',
+    summary: '기기 내 음성 인식에서 내 기록의 표현과 조회 권한이 있는 태장 직원 이름을 참고합니다.',
+    items: ['저장 직후 비슷한 이름 후보가 하나로 좁혀지면 수정 화면에서 확인할 수 있습니다.'],
+  },
+  {
     date: '2026-11-30',
     title: '홈에서 일정 바로 수정',
     summary: '홈 일정 옆의 연필을 누르면 저장된 일정의 제목과 날짜를 바로 수정할 수 있습니다.',

@@ -23,6 +23,8 @@ export function createExpoSpeechRecognitionAdapter(): QuickVoiceRecognitionPort 
         maxAlternatives: 1,
         requiresOnDeviceRecognition: options.requiresOnDeviceRecognition,
         addsPunctuation: options.requiresOnDeviceRecognition,
+        ...(options.requiresOnDeviceRecognition && options.contextualStrings?.length
+          ? { contextualStrings: [...options.contextualStrings] } : {}),
       });
     },
     stop: () => ExpoSpeechRecognitionModule.stop(),

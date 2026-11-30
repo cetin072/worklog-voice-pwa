@@ -11,6 +11,7 @@ export type QuickVoiceRecognitionError = Readonly<{
 export type QuickVoiceRecognitionStartOptions = Readonly<{
   locale: string;
   requiresOnDeviceRecognition: boolean;
+  contextualStrings?: readonly string[];
 }>;
 
 export type QuickVoiceRecognitionPort = Readonly<{
@@ -48,6 +49,7 @@ type SessionOptions = Readonly<{
   locale?: string;
   restartDelayMs?: number;
   maxConsecutiveRestarts?: number;
+  contextualStrings?: readonly string[];
   onUpdate?(snapshot: QuickVoiceRecognitionSnapshot): void;
   onFatalError?(error: Error): void;
 }>;
@@ -97,6 +99,10 @@ export function createQuickVoiceRecognitionSession(port: QuickVoiceRecognitionPo
   let restartTimer: ReturnType<typeof setTimeout> | null = null;
   let finish: ((text: string) => void) | null = null;
   let finishTimer: ReturnType<typeof setTimeout> | null = null;
+  const startRecognition = () => port.start({
+    locale, requiresOnDeviceRecognition: onDevice,
+    ...(onDevice && options.contextualStrings?.length ? { contextualStrings: options.contextualStrings } : {}),
+  });
 
   const snapshot = (): QuickVoiceRecognitionSnapshot => Object.freeze({ active, committedText, interimText, restartCount, onDevice });
   const publish = () => options.onUpdate?.(snapshot());
@@ -135,7 +141,7 @@ export function createQuickVoiceRecognitionSession(port: QuickVoiceRecognitionPo
     restartTimer = setTimeout(() => {
       restartTimer = null;
       if (!active || stopping || disposed) return;
-      try { port.start({ locale, requiresOnDeviceRecognition: onDevice }); }
+      try { startRecognition(); }
       catch (error) { fatal(error instanceof Error ? error.message : '음성 인식을 시작하지 못했습니다.'); }
     }, restartDelayMs);
   };
@@ -199,7 +205,7 @@ export function createQuickVoiceRecognitionSession(port: QuickVoiceRecognitionPo
         stopping = false;
         restartCount = 0;
         publish();
-        try { port.start({ locale, requiresOnDeviceRecognition: onDevice }); }
+        try { startRecognition(); }
         catch (error) { fatal(error instanceof Error ? error.message : '음성 인식을 시작하지 못했습니다.'); throw error; }
       } finally {
         starting = false;

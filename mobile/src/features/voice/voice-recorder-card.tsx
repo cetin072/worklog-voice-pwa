@@ -24,6 +24,7 @@ type QuickVoiceSaveResult = Readonly<{ reminderMessage?: string; recordId?: stri
 type QuickVoiceProps = Readonly<{
   ensureProvider(onProgress?: (progress: { bytesWritten: number; totalBytes: number | null }) => void): Promise<MobileTranscriptionProvider>;
   speechRecognition?: QuickVoiceRecognitionPort;
+  recognitionHints?: () => readonly string[];
   saveWorklog(transcript: string, options: { clientRequestId: string; recordedAt: string }): Promise<QuickVoiceSaveResult>;
   refreshBriefing(): Promise<unknown>;
   draftScope: string;
@@ -206,6 +207,7 @@ export function VoiceRecorderCard({ mode = 'quick', embedded = false, onOpenWork
         clientRequestId.current = createQuickVoiceClientRequestId();
         const session = createQuickVoiceRecognitionSession(quickVoice.speechRecognition, {
           locale: 'ko-KR',
+          contextualStrings: quickVoice.recognitionHints?.(),
           onUpdate(snapshot) {
             setSpeechPreview([snapshot.committedText, snapshot.interimText].filter(Boolean).join(' '));
           },

@@ -29,6 +29,8 @@ import { HomeCalendar } from '@/src/features/home/home-calendar';
 import { PersonalCalendarSheet } from '@/src/features/calendar/personal-calendar-sheet';
 import type { PersonalCalendarEvent } from '@/src/features/calendar/personal-calendar-api';
 import { readLinkedScheduleRecordId } from '@/src/features/calendar/calendar-record-source';
+import { useVoiceVocabulary } from '@/src/features/voice/use-voice-vocabulary';
+import { suggestVoiceName } from '@/src/features/voice/voice-vocabulary';
 import { CalendarSettings } from '@/src/features/settings/calendar-settings';
 import { CalendarExportPreview } from '@/src/features/calendar/calendar-export-preview';
 import { CaptureImportButton } from '@/src/features/capture/capture-import-button';
@@ -391,6 +393,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
   const session = platform.session;
   const client = platform.client;
   const config = platform.config;
+  const voiceVocabulary = useVoiceVocabulary(androidTouchSmoke ? null : client, config, phase === 'ready' ? session?.user.id : undefined);
   useEffect(()=>{if(phase!=='ready')return;if (!session) { void cancelAllSubscriptionReminders().catch(() => undefined); return; }let current=true;void reconcileSubscriptionReminderOwner(session.user.id,()=>current).catch(()=>undefined);return()=>{current=false;};},[phase,session?.user.id]);
   const recurring = useRepeatingWork(config?.dataSchema === 'worklog' ? client : null, session?.user.id, phase === 'ready');
   const [workDestination,setWorkDestination] = useState<{ownerId:string;folderId:string|null|undefined;kind:'task'|'note'|'completed'}|null>(null);
@@ -504,7 +507,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
   const [homeCalendarRevision, setHomeCalendarRevision] = useState(0);
   const [homeScheduleCount, setHomeScheduleCount] = useState<number | null>(null);
   const [reminderTarget, setReminderTarget] = useState<ReminderTarget | null>(null);
-  const [savedReminder, setSavedReminder] = useState<{ target: ReminderTarget; message: string; startsAt?: string; transient?: boolean; needsReview?: boolean; voiceSchedule?: boolean } | null>(null);
+  const [savedReminder, setSavedReminder] = useState<{ target: ReminderTarget; message: string; startsAt?: string; transient?: boolean; needsReview?: boolean; voiceSchedule?: boolean; nameSuggestion?: { name: string; title: string } } | null>(null);
   useEffect(() => { setReminderTarget(null); setSavedReminder(null); }, [session?.user.id]);
   const [taskReturn, setTaskReturn] = useState<'home' | 'work'>('home');
   const [selectedTask, setSelectedTask] = useState<{ bucket: BriefingBucket; task: BriefingTask } | null>(null);
@@ -1078,7 +1081,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
     }
   }
 
-  async function loadTaskEditorDetails(pageId: string, fallbackTitle = '', fallbackDate = '', seedTime?: string) {
+  async function loadTaskEditorDetails(pageId: string, fallbackTitle = '', fallbackDate = '', seedTime?: string, suggestedTitle?: string) {
     if (!session || !client || editBusy) return;
     const epoch = ++editReadEpoch.current;
     const cache = editDetailsCache.current;
@@ -1099,7 +1102,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
       const details = await readWorklogDetails(await getFreshAccessToken(client), pageId);
       if (epoch !== editReadEpoch.current) return;
       if (cache === editDetailsCache.current) cache.set(pageId, details);
-      if (!editDirty.current.title) setEditTitle(details.title || fallbackTitle);
+      if (!editDirty.current.title) setEditTitle(suggestedTitle && details.title === fallbackTitle ? suggestedTitle : details.title || fallbackTitle);
       if (!editDirty.current.date) setEditDate(details.dueDate);
       if (!editDirty.current.time) setEditTime(details.dueTime || '');
       if (!editDirty.current.kind || details.actionConversionAllowed !== true) setEditActionKind(details.actionKind);
@@ -1153,7 +1156,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
     }
   }
 
-  async function openTaskEditor(task: BriefingTask) {
+  async function openTaskEditor(task: BriefingTask, suggestedTitle?: string) {
     if (!session || !task.pageId || editBusy || recordMutationInFlight.current) return;
     editDirty.current = { title: false, date: false, time: false, kind: false };
     setEditTaskId(task.pageId);
@@ -1166,7 +1169,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
     setEditReady(false);
     setEditStatus('');
     setEditStatusTone('neutral');
-    await loadTaskEditorDetails(task.pageId, task.title || '', task.dueKey || '', task.dueTime);
+    await loadTaskEditorDetails(task.pageId, task.title || '', task.dueKey || '', task.dueTime, suggestedTitle);
   }
 
   async function openNoteEditor(note: BriefingNote, convertToTask = false) {
@@ -1286,6 +1289,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
       });
       editDetailsCache.current.delete(recordId);
       const visibleTitle = result.title?.trim() || nextTitle;
+      if (reminderGuard() && !result.unchanged) voiceVocabulary.rememberEdit(visibleTitle);
       let reminderWarning = '';
       let reminderResult: 'linked' | 'created' | 'no-time' = 'no-time';
       try {
@@ -1434,7 +1438,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
     setPersonalCalendarOpen(true);
   }
 
-  async function openScheduleEditor(schedule: { id: string; title: string }, editableEvent?: PersonalCalendarEvent) {
+  async function openScheduleEditor(schedule: { id: string; title: string }, editableEvent?: PersonalCalendarEvent, suggestedTitle?: string) {
     if (quickVoiceNavigation.current) { warnPendingVoice(); return; }
     if (!client || !session) return;
     const sequence = ++scheduleEditEpoch.current;
@@ -1450,7 +1454,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
     const current = () => sessionCurrent() && sequence === scheduleEditEpoch.current && editSequence === editReadEpoch.current;
     try {
       const recordId = await readLinkedScheduleRecordId(client, schedule.id, session.user.id, current);
-      if (current() && !quickVoiceNavigation.current) await openTaskEditor({ pageId: recordId, title: schedule.title });
+      if (current() && !quickVoiceNavigation.current) await openTaskEditor({ pageId: recordId, title: schedule.title }, suggestedTitle);
     } catch {
       if (current()) showMessage('이 일정과 연결된 업무를 열지 못했습니다. 일정을 새로고침한 뒤 다시 시도해주세요.', 'error');
     }
@@ -1463,7 +1467,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
     <HomeHeader palette={homeColors} onOpenRecordSearch={() => { setSearchReturn(screen === 'work' ? 'work' : 'home'); setScreen('recordSearch'); }}
       onOpenSettings={() => setScreen('settings')} />
     {savedReminder && !savedReminder.transient && !(screen === 'home' && matchingDirectReminder) ? <View style={[styles.card, { backgroundColor: homeColors.surface }]}><Text accessibilityLiveRegion="polite" style={{ color: homeColors.text }}>{savedReminder.message}</Text><View style={styles.statusActions}>
-      {savedReminder.voiceSchedule && savedReminder.target.scheduleId ? <Button title="일정 수정" onPress={() => void openScheduleEditor({ id: savedReminder.target.scheduleId!, title: savedReminder.target.title })} /> : null}
+      {savedReminder.voiceSchedule && savedReminder.target.scheduleId ? <Button title={savedReminder.nameSuggestion ? `${savedReminder.nameSuggestion.name} 적용` : '일정 수정'} onPress={() => void openScheduleEditor({ id: savedReminder.target.scheduleId!, title: savedReminder.target.title }, undefined, savedReminder.nameSuggestion?.title)} /> : null}
       <Button title="이 기록의 알림 추가·확인" onPress={() => setReminderTarget(savedReminder.target)} /><Button title="닫기" onPress={() => setSavedReminder(null)} /></View></View> : null}
     {undoTask && screen !== 'home' ? <View style={styles.undoBar}><Text style={styles.undoText}>{undoTask.title} 완료 처리</Text><Pressable accessibilityRole="button" disabled={Boolean(taskBusyId)} onPress={() => void undoCompletedTask()}><Text style={styles.undoAction}>실행 취소</Text></Pressable></View> : null}
       {undoNote ? <View style={styles.undoBar}><Text style={styles.undoText}>메모를 완료했습니다. 기록은 업무일지에 남습니다.</Text><Pressable accessibilityRole="button" disabled={Boolean(noteBusyId)} onPress={() => void undoAcknowledgedNote()}><Text style={styles.undoAction}>실행 취소</Text></Pressable></View> : null}
@@ -1668,9 +1672,9 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
     </Pressable> : <>
       {savedReminder?.transient && savedReminder.voiceSchedule && savedReminder.target.scheduleId && !(messageTone === 'success' && message) ?
         <Pressable accessibilityRole="button" accessibilityLabel="방금 저장한 일정 수정" style={[styles.snackAction, styles.snackEdit]}
-          onPress={() => void openScheduleEditor({ id: savedReminder.target.scheduleId!, title: savedReminder.target.title })}>
+          onPress={() => void openScheduleEditor({ id: savedReminder.target.scheduleId!, title: savedReminder.target.title }, undefined, savedReminder.nameSuggestion?.title)}>
           <LineIcon name="pencil" color={homeColors.overviewText} size={18} />
-          <Text style={styles.undoAction}>수정</Text>
+          <Text style={styles.undoAction}>{savedReminder.nameSuggestion ? `${savedReminder.nameSuggestion.name} 적용` : '수정'}</Text>
         </Pressable> : null}
       <Pressable accessibilityRole="button" accessibilityLabel="저장 안내 닫기" style={styles.iconTarget} onPress={() => { clearMessage(); if (savedReminder?.transient) setSavedReminder(null); }}><LineIcon name="close" color={homeColors.overviewText} size={16} /></Pressable>
     </>}
@@ -1684,6 +1688,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
     }} freezeQuickVoiceTimer={androidTouchSmoke} onQuickVoicePhaseChange={androidTouchSmoke ? (nextPhase) => console.info(`[android-touch-smoke] quick-voice-phase=${nextPhase}`) : undefined} quickVoice={{
       ensureProvider: androidTouchSmoke ? async () => ANDROID_TOUCH_SMOKE_PROVIDER : prepareQuickVoiceWhisperProvider,
       speechRecognition: androidTouchSmoke || FORCE_WHISPER_FALLBACK_QA_MODE ? undefined : QUICK_VOICE_SPEECH_RECOGNITION,
+      recognitionHints: () => voiceVocabulary.get().hints,
       draftScope: session.user.id,
       saveWorklog: androidTouchSmoke ? async () => ({}) : async (transcript, options) => {
         if (!client) throw new Error('로그인 연결을 확인한 뒤 다시 시도해주세요.');
@@ -1702,6 +1707,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
         }
         const voiceSchedule = scheduleCount === 1 && Boolean(saved.scheduleId) && (saved.dataCoreWorkRecordIds?.length ?? 1) <= 1;
         const savedTitle = saved.cleanTranscript || transcript;
+        const nameSuggestion = voiceSchedule ? suggestVoiceName(savedTitle, voiceVocabulary.get().names) : undefined;
         if (voiceSchedule) reminderMessage = `일정 저장 · ${savedTitle}\n${reminderMessage}`;
         else if (scheduleCount) reminderMessage = `일정은 캘린더에서 확인해주세요. ${reminderMessage}`;
         else if (saved.scheduleDetected) reminderMessage = `기록은 업무 탭에서 확인해주세요. ${reminderMessage}`;
@@ -1712,7 +1718,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
         }
         if (reminderGuard()) {
           if (voiceSchedule) clearMessage();
-          setSavedReminder({ target: { recordId: saved.dataCoreWorkRecordId || saved.pageId, scheduleId: saved.scheduleId, title: savedTitle }, message: reminderMessage, startsAt: saved.dueStart, transient: !needsReview, voiceSchedule });
+          setSavedReminder({ target: { recordId: saved.dataCoreWorkRecordId || saved.pageId, scheduleId: saved.scheduleId, title: savedTitle }, message: reminderMessage, startsAt: saved.dueStart, transient: !needsReview, voiceSchedule, nameSuggestion });
           if (saved.scheduleId) {
             setNotificationScheduleId(saved.scheduleId);
             setScheduleFocusReason('created');
