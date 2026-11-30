@@ -13,6 +13,7 @@ const START_VALUE = /^(20\d{2})년\s*(\d{1,2})월\s*(\d{1,2})일(?:\s*\(([월화
 const CLOCK = /\b(?:[01]?\d|2[0-3])\s*:\s*[0-5]\d\b/;
 const CHAT_DATE = /^20\d{2}\s*[년.\/-]\s*\d{1,2}\s*[월.\/-]\s*\d{1,2}\s*일?\.?(?:\s*[월화수목금토일]요일)?(?:\s*[>›»❯〉])?$/;
 const CHAT_CLOCK = /(?:^|\s)(?:오전|오후)\s*\d{1,2}:\d{2}$/;
+const BARE_HOUR = /(?<![\d가-힣])(?:1[0-2]|0?[1-9]|열\s*[한두]|한|두|세|네|다섯|여섯|일곱|여덟|아홉|열)\s*시(?!간|적)(?:\s*(?:반|\d+\s*분))?(?:\s*(?:쯤|경|에))?/g;
 const EXPIRY_DATE = String.raw`[~～]?\s*20\d{2}\s*[.년/-]\s*\d{1,2}\s*[.월/-]\s*\d{1,2}\s*[.일]?`;
 const FILE_EXPIRY = new RegExp(`^유효\\s*기간\\s*[:：]?\\s*(?:${EXPIRY_DATE})?$`);
 const FILE_EXPIRY_CONTINUATION = new RegExp(`^${EXPIRY_DATE}$`);
@@ -55,6 +56,17 @@ function parseCandidateClock(clock = '') {
   }
   const parsed = parseKoreanTimeExpression(clock);
   return parsed && parsed.raw === clock ? parsed : null;
+}
+
+function conversationClock(expression) {
+  const clock = expression.replace(/\s*(?:쯤|경|에)$/, '');
+  const parsed = parseCandidateClock(clock);
+  if (parsed && (/오전|오후|아침|저녁|밤|정오|자정/.test(clock) || parsed.hour > 12 || parsed.hour === 0)) return parsed;
+  const base = parsed || parseCandidateClock(`오전 ${clock}`);
+  if (!base) return null;
+  const minutes = base.hour % 12 * 60 + base.minute;
+  const plausible = [minutes, minutes + 12 * 60].filter(value => value >= 9 * 60 && value <= 18 * 60);
+  return plausible.length === 1 ? { hour: Math.floor(plausible[0] / 60), minute: plausible[0] % 60 } : null;
 }
 const formatClock = ({ hour, minute }) => `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 function checkedDateKey(year, month, day, weekday) {
@@ -200,11 +212,9 @@ function confirmedPickup(body, headers, now, review) {
   const date = countKoreanDateSignals(normalized(pickup), { policy: 'journal' }) === 1
     ? parseKoreanDateExpression(normalized(pickup), anchor, { policy: 'journal' })?.key : '';
   if (!date) return review('ambiguous_date_or_time', { title });
-  const clock = pickup.match(PICKUP_CLOCK)?.[1].replace(/\s*(?:쯤|경|에)$/, '');
-  const time = clock && parseCandidateClock(clock);
-  if (!time || !(/오전|오후|정오|자정/.test(clock) || time.hour > 12 || time.hour === 0)) {
-    return review('ambiguous_time', { title, date });
-  }
+  const clock = pickup.match(PICKUP_CLOCK)?.[1];
+  const time = clock && conversationClock(clock);
+  if (!time) return review('ambiguous_time', { title, date });
   const hhmm = formatClock(time);
   const startsAt = `${date}T${hhmm}:00+09:00`;
   if (!Number.isFinite(Date.parse(now)) || Date.parse(startsAt) <= Date.parse(now)) return review('past_event', { title });
@@ -253,15 +263,27 @@ export function captureScheduleInput(ocr, now = new Date().toISOString()) {
   }
   const anchor = header ? `${header[1]}-${header[2].padStart(2,'0')}-${header[3].padStart(2,'0')}T12:00:00+09:00` : now;
   if (!Number.isFinite(Date.parse(anchor))) return review('invalid_conversation_date');
-  if (countKoreanDateSignals(text, { policy: 'journal' }) !== 1 || countKoreanTimeSignals(text) !== 1) return review('ambiguous_date_or_time');
+  if (countKoreanDateSignals(text, { policy: 'journal' }) !== 1) return review('ambiguous_date_or_time');
+  const timeSignals = countKoreanTimeSignals(text);
+  const parsed = parseKoreanTimeExpression(text);
+  const datedChat = header && chatClock && /[월화수목금토일]요일/.test(headers[0])
+    && checkedDateKey(+header[1], +header[2], +header[3], headers[0].match(/([월화수목금토일])요일/)?.[1]);
+  const conversation = datedChat ? normalized(chatBody(clean.slice(clean.indexOf(headers[0]) + 1)).join(' ')) : '';
+  const chatText = countKoreanDateSignals(conversation, { policy: 'journal' }) === 1 ? conversation : '';
+  const bare = chatText ? [...(parsed ? chatText.replace(parsed.raw, '') : chatText).matchAll(BARE_HOUR)] : [];
+  if (timeSignals > 1 || bare.length > 1 || (timeSignals && bare.length)) return review('ambiguous_date_or_time');
+  const parsedBare = parsed && parsed.hour <= 12 && timeSignals === 1
+    ? [...chatText.matchAll(BARE_HOUR)].find(match => match[0].replace(/\s*(?:쯤|경|에)$/, '') === parsed.raw)?.[0] : '';
+  const inferredClock = parsedBare || (!timeSignals && bare.length === 1 ? bare[0][0] : '');
+  const time = inferredClock ? conversationClock(inferredClock) : parsed;
   const date = parseKoreanDateExpression(text, anchor, { policy: 'journal' });
-  const time = parseKoreanTimeExpression(text);
-  if (!date || !time || !/(오전|오후|아침|저녁|밤|정오|자정|\b(?:1[3-9]|2[0-3])시|\b(?:[01]?\d|2[0-3]):[0-5]\d)/.test(text)) return review('ambiguous_time');
+  if (!date || !time || (!inferredClock && !/(오전|오후|아침|저녁|밤|정오|자정|\b(?:1[3-9]|2[0-3])시|\b(?:[01]?\d|2[0-3]):[0-5]\d)/.test(text))) return review('ambiguous_time');
   const hhmm = `${String(time.hour).padStart(2,'0')}:${String(time.minute).padStart(2,'0')}`;
   const startsAt = `${date.key}T${hhmm}:00+09:00`;
   if (Date.parse(startsAt) <= Date.parse(now)) return review('past_event');
   // Send one bounded appointment line; neither sender names nor the whole chat.
-  const title = String(extractScheduleFromText(normalized(relevant), anchor).text || description).slice(0, 140);
+  const appointment = inferredClock ? relevant.replace(inferredClock, '') : relevant;
+  const title = String(extractScheduleFromText(normalized(appointment), anchor).text || description).slice(0, 140);
   const [year,month,day] = date.key.split('-');
   const clock = `${time.hour < 12 ? '오전' : '오후'} ${time.hour % 12 || 12}시 ${time.minute}분`;
   const transcript = `${year}년 ${Number(month)}월 ${Number(day)}일 ${clock} 약속: ${title}`;
