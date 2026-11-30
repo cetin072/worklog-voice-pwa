@@ -15,14 +15,22 @@ export function AppUpdatePrompt() {
   const [error, setError] = useState('');
   useEffect(() => {
     let alive = true;
-    const check = () => { void updateSession.check().then(value => {
-      if (alive) setAvailable(value && !updateSession.isDismissed());
-    }); };
-    if (AppState.currentState === 'active') check();
-    const subscription = AppState.addEventListener('change', state => {
-      setForeground(state === 'active');
-      if (state === 'active') check();
-    });
+    let active = false;
+    const onState = (state: typeof AppState.currentState) => {
+      const nextActive = state === 'active';
+      if (nextActive === active) return;
+      active = nextActive;
+      setForeground(active);
+      if (!active) {
+        setAvailable(false);
+        return;
+      }
+      void updateSession.check().then(value => {
+        if (alive && active) setAvailable(value && !updateSession.isDismissed());
+      });
+    };
+    onState(AppState.currentState);
+    const subscription = AppState.addEventListener('change', onState);
     return () => { alive = false; subscription.remove(); };
   }, []);
   function dismiss() { updateSession.dismiss(); setAvailable(false); }

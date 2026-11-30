@@ -49,6 +49,23 @@ test('actual prompt stays silent for current/offline/timeout and hides while bac
   }
   const h = harness(async () => true); h.mount(); await tick(); h.state('background'); assert.equal(h.render().props.visible, false); h.state('active'); await tick(); assert.equal(h.render().props.visible, true); h.unmount();
 });
+test('app reopening can discover a newly available update after an unavailable or offline startup', async () => {
+  for (const offline of [false, true]) {
+    let reads = 0;
+    const h = harness(async () => {
+      if (++reads > 1) return true;
+      if (offline) throw Error('offline');
+      return false;
+    });
+    h.mount(); await tick();
+    assert.equal(h.render().props.visible, false);
+    h.state('active'); await tick(); assert.equal(reads, 1);
+    h.state('background'); h.state('active'); await tick();
+    assert.equal(h.render().props.visible, true);
+    assert.equal(reads, 2);
+    h.unmount();
+  }
+});
 test('actual store button preserves the Linking receiver, retries HTTPS, and keeps Later after failure', async () => {
   const calls = []; const h = harness(async () => true, async url => { calls.push(url); if (url.startsWith('market:')) throw Error('missing handler'); });
   h.mount(); await tick(); h.press('업데이트하기'); await tick();

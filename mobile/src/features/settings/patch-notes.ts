@@ -10,6 +10,12 @@ export type PatchNoteEntry = {
 export const MOBILE_PATCH_NOTES: PatchNoteEntry[] = [
   {
     date: '2026-11-30',
+    title: '앱을 열 때 업데이트 확인',
+    summary: '앱을 열거나 다시 돌아왔을 때 Google Play에서 받을 수 있는 새 버전이 있는지 확인합니다.',
+    items: ['업데이트 안내에서 Play 스토어로 이동하거나 나중에로 닫을 수 있습니다.'],
+  },
+  {
+    date: '2026-11-30',
     title: '간결해진 시작 화면',
     summary: '새 업무수첩 아이콘과 제목, 핵심 문장 한 줄로 시작 화면을 정리했습니다.',
     items: ['불러오는 단계에 맞춰 진행 상태를 표시합니다.'],

@@ -2,13 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createUpdateSession, openUpdateStore } from '../mobile/src/features/startup/app-update-policy.ts';
 
-test('available update is checked once even across concurrent mounts and resumes', async () => {
+test('concurrent checks share a request and dismissal lasts until a fresh runtime', async () => {
   let calls = 0;
   const session = createUpdateSession(async () => { calls++; return true; });
   assert.deepEqual(await Promise.all([session.check(), session.check()]), [true, true]);
   session.dismiss();
   assert.equal(session.isDismissed(), true);
-  await session.check();
+  assert.equal(await session.check(), false);
   assert.equal(calls, 1);
   const relaunched = createUpdateSession(async () => true);
   assert.equal(relaunched.isDismissed(), false);
@@ -21,12 +21,15 @@ test('no update, offline/rejection, synchronous failure and malformed result sta
   }
 });
 
-test('hung check times out; late success cannot turn it into a prompt', async () => {
+test('hung check times out and late success cannot affect a new foreground check', async () => {
   let resolve;
-  const session = createUpdateSession(() => new Promise(r => { resolve = r; }), 5);
+  let calls = 0;
+  const session = createUpdateSession(() => ++calls === 1 ? new Promise(r => { resolve = r; }) : Promise.resolve(false), 5);
   assert.equal(await session.check(), false);
+  const nextCheck = session.check();
   resolve(true);
-  assert.equal(await session.check(), false);
+  assert.equal(await nextCheck, false);
+  assert.equal(calls, 2);
 });
 
 test('store app opens directly; unavailable handler falls back to web; both failures surface', async () => {

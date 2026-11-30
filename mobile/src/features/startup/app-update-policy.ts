@@ -1,14 +1,17 @@
-// One check per JS runtime, shared across remounts. A fresh app launch checks again.
+// Share in-flight requests. Recheck on the next app opening until the user dismisses.
 export function createUpdateSession(check: () => Promise<boolean>, timeoutMs = 5000) {
   let pending: Promise<boolean> | undefined;
   let dismissed = false;
   return {
     check() {
-      if (!pending) pending = new Promise<boolean>(resolve => {
-        const timer = setTimeout(() => resolve(false), timeoutMs);
-        Promise.resolve().then(check).then(value => resolve(value === true), () => resolve(false))
-          .finally(() => clearTimeout(timer));
-      });
+      if (dismissed) return Promise.resolve(false);
+      if (!pending) {
+        pending = new Promise<boolean>(resolve => {
+          const timer = setTimeout(() => resolve(false), timeoutMs);
+          Promise.resolve().then(check).then(value => resolve(value === true), () => resolve(false))
+            .finally(() => clearTimeout(timer));
+        }).finally(() => { pending = undefined; });
+      }
       return pending;
     },
     dismiss() { dismissed = true; },
