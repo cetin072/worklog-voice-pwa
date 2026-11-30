@@ -10,11 +10,11 @@ const sourceUrl=new URL('../mobile/src/features/startup/startup-screen.tsx',impo
 const source=readFileSync(sourceUrl,'utf8');
 const artworkUrl=new URL('../mobile/assets/brand/startup-planner.jpg',import.meta.url).href;
 const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText;
-function harness(){
+function harness(viewport={width:393,height:768}){
  let states=[],effects=[],cursor=0,ec=0,timers=new Set();
  const react={useState(initial){const i=cursor++;if(!(i in states))states[i]=initial;return [states[i],value=>{states[i]=typeof value==='function'?value(states[i]):value;}];},useEffect(effect,deps){const i=ec++;const old=effects[i];if(!old||deps.some((v,j)=>v!==old.deps[j])){old?.cleanup?.();effects[i]={deps,cleanup:effect()};}}};
  const module={exports:{}};
- const native={View:'View',Text:'Text',Image:'Image',ScrollView:'ScrollView',ActivityIndicator:'Spinner',StyleSheet:{create:x=>x}};
+ const native={View:'View',Text:'Text',Image:'Image',ScrollView:'ScrollView',ActivityIndicator:'Spinner',StyleSheet:{create:x=>x},useWindowDimensions:()=>viewport};
  function requireStartup(name) {
    if (name==='react') return react;
    if (name==='react-native') return native;
@@ -30,7 +30,7 @@ function harness(){
  return {render(props={}){cursor=0;ec=0;return module.exports.StartupScreen(props);},expire(){for(const fn of [...timers]){timers.delete(fn);fn();}},get pending(){return timers.size;}};
 }
 function flatten(node){return !node||typeof node!=='object'?[]:[node,...[node.props?.children].flat(Infinity).flatMap(flatten)];}
-test('startup shows the approved ivory brand, artwork and current stage',()=>{
+test('startup shows the approved headline and the current stage before the artwork',()=>{
  const h=harness();
  const stages=[
    ['account','내 업무공간에 연결하고 있어요'],
@@ -38,11 +38,23 @@ test('startup shows the approved ivory brand, artwork and current stage',()=>{
  ];
  for(const [stage,message] of stages){
    const nodes=flatten(h.render({stage}));
-   assert.equal(nodes.find(n=>n.type==='Image')?.props.source,artworkUrl);
+   const artwork=nodes.find(n=>n.type==='Image');
+   assert.equal(artwork?.props.source,artworkUrl);
    assert.deepEqual(nodes.filter(n=>n.type==='Text').map(n=>n.props.children),[
-     '나의 개인 업무공간','업무수첩','당신의 하루를\n놓치지 않도록.',message,
+     '나의 개인 업무공간','업무수첩','당신의 하루를 놓치지 않도록.',message,
    ]);
-   assert.equal(nodes.find(n=>n.props.accessibilityLiveRegion==='polite')?.props.children,message);
+   const status=nodes.find(n=>n.props.accessibilityLiveRegion==='polite');
+   assert.equal(status?.props.children,message);
+   assert.ok(nodes.indexOf(status)<nodes.indexOf(artwork));
+ }
+});
+test('startup constrains the illustration to the viewport on a short phone and a wide display',()=>{
+ for(const viewport of [{width:320,height:480},{width:393,height:768},{width:1024,height:900}]){
+   const image=flatten(harness(viewport).render()).find(n=>n.type==='Image');
+   const {width,height}=Object.assign({},...[image.props.style].flat());
+   assert.ok(width>0 && width<=viewport.width-48 && width<=440);
+   assert.ok(height>0 && height<=viewport.height*0.38);
+   assert.ok(Math.abs(height-width*0.75)<=1);
  }
 });
 test('slow restore shows retry, retry resets spinner and watchdog without an artificial minimum wait',()=>{
