@@ -488,13 +488,13 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
   useEffect(() => { if (screen !== 'settings') setPolicyExpanded(false); }, [screen]);
   const quickVoiceNavigation = useRef(false);
   const scheduleEditEpoch = useRef(0);
+  useEffect(() => () => { scheduleEditEpoch.current += 1; }, [screen]);
   function warnPendingVoice() {
     Alert.alert('음성 기록을 먼저 확인해주세요', '녹음을 마치고 전사문을 저장하거나 버리면 다른 화면으로 이동할 수 있습니다.');
   }
   function setScreen(next: AppScreen) {
     if (next === 'taejang' && !canOpenTaejang) return;
     if (next !== screen && quickVoiceNavigation.current) { warnPendingVoice(); return; }
-    if (next !== screen) scheduleEditEpoch.current += 1;
     applyScreen(next);
   }
   const [personalCalendarOpen, setPersonalCalendarOpen] = useState(false);
