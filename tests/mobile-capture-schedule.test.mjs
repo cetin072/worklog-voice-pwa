@@ -108,6 +108,34 @@ test('relative day uses chat date, never capture date or message clock', () => {
   assert.equal(value.kind,'schedule');assert.equal(value.date,'2026-11-03');assert.equal(value.time,'15:00');
   assert.equal(captureScheduleInput('오후 11:30\n내일 오후 3시 회의',now).kind,'review');
 });
+test('chat capture ignores attachment expiry, keeps pickup context and asks about an unmarked 11 o’clock', () => {
+  const chat = [
+    '예시상담실 대표', '회사소개서_261125.pdf', '유효기간 ~2026. 12. 10.', '용량 194.98 KB',
+    '2026년 11월 30일 월요일 ›', '안녕하세요', '김치 가져다 드리려고 하는데', '어디로 가져다드리면 될까요?',
+    '오후 7:16', '내일 11시쯤 제가 찾으러 가겠습니다~ 오후 7:19', '메시지가 삭제되었습니다.',
+    '예시상담실 대표에게 답장', '내일 11시쯤 제가 찾으러 가겠습니다~', '넵 내일뵙겠습니다', '오후 7:24', '메시지 입력',
+  ].join('\n');
+  const before = '2026-12-01T08:00:00+09:00';
+  const review = captureScheduleInput(chat, before);
+  assert.equal(review.kind, 'review');
+  assert.equal(review.title, '김치 전달 약속');
+  assert.deepEqual(review.reviewHint, { date: '2026-12-01', time: '' });
+  assert.match(review.description, /내일 11시쯤 제가 찾으러/);
+  assert.doesNotMatch(review.followUp, /유효기간|12\. 10/);
+  assert.equal(review.startsAt, undefined);
+
+  const explicit = chat.replaceAll('내일 11시', '내일 오전 11시');
+  assert.equal(captureScheduleInput(explicit, before).startsAt, '2026-12-01T11:00:00+09:00');
+  for (const unsafe of [
+    explicit.replace('넵 내일뵙겠습니다', '확인해볼게요'),
+    explicit + '\n오후 3시로 바꿀까요?',
+    explicit.replaceAll('오전 11시쯤', '오전 11시 또는 12시'),
+    explicit.replace('11월 30일 월요일', '11월 30일 화요일'),
+    explicit.replace('유효기간 ~2026. 12. 10.', '유효기간\n~2026. 12. 10.').replace('오후 7:24', '오늘 못 가겠습니다'),
+  ]) assert.equal(captureScheduleInput(unsafe, before).kind, 'review');
+  assert.equal(captureScheduleInput(explicit, '2026-12-01T12:00:00+09:00').reason, 'past_event');
+  assert.throws(() => captureScheduleInput('file.pdf\n유효기간\n~2026. 12. 10.\n용량 194 KB', before), /CAPTURE_NO_TEXT/);
+});
 test('labeled announcement uses the event time, with check-in and venue as details',()=>{
  const announcement='2026 지역 상생 포럼\n참가 신청이 접수되었습니다.\n■ 행사 일시:\n2026년 11월 16일(월) 14:00\n■ 등록 시간: 13:30부터\n■ 행사 장소: 시민회관 301호\n■ 주소: 중앙대로 100\n양식이 의심스러운가요? 보고서';
  const event=captureScheduleInput(announcement,now);
