@@ -1,65 +1,43 @@
 import { useMobileTheme } from '@/src/ui/appearance-provider';
-import { measureStartup } from '../startup/startup-timing';
-import { useExternalCalendar } from '../calendar/use-external-calendar';
-import { mergeCalendarEvents } from '../calendar/calendar-read';
-import { recurringCalendarEvents } from '../recurring/recurrence-calendar';
 import type { RepeatingWork } from '../recurring/recurrence-model';
 import type { ReactNode } from 'react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { usePlatform } from '@/src/providers/platform-provider';
-import { personalCalendarMessage, readHomeCalendarMonth, type PersonalCalendarEvent } from '../calendar/personal-calendar-api';
 import type { BriefingSchedule } from '@/src/platform/worklog-api';
-import { CALENDAR_WEEKDAYS, calendarDays, calendarTime, eventsOnDay, seoulDate, shiftDay, shiftMonth } from './home-calendar-model';
+import { CALENDAR_WEEKDAYS, calendarDays, calendarMonths, calendarTime, eventsOnDay, nextCalendarWeek, seoulDate, shiftDay, shiftMonth } from './home-calendar-model';
+import { useHomeCalendarData } from './use-home-calendar-data';
+import { NextWeekAgenda } from './next-week-agenda';
 import { ScheduleReminderWarning } from './schedule-reminder-label';
 import { captureBlue, homeControl, type HomePalette } from '@/src/ui/theme';
 import { LineIcon } from '@/src/ui/line-icon';
 
-export function HomeCalendar({ repeatingWorks = [], onOpenRepeating, revision, today, fallback, onOpenCalendar, palette: paletteOverride, todayRevision = 0, onAgendaLayout, renderSchedule, focusId, focusDate, onTodayCount }: {
+export function HomeCalendar({ repeatingWorks = [], repeatingLoading = false, repeatingFailed = false, reloadRepeating, onOpenRepeating, revision, today, fallback, onOpenCalendar, palette: paletteOverride, todayRevision = 0, onAgendaLayout, renderSchedule, focusId, focusDate, onTodayCount }: {
   repeatingWorks?: RepeatingWork[]; onOpenRepeating?(id:string,date?:string): void;
+  repeatingLoading?: boolean; repeatingFailed?: boolean; reloadRepeating?(): void;
   revision: number; today: string; fallback: BriefingSchedule[]; onOpenCalendar(day?: string, create?: boolean): void; onTodayCount(count: number | null): void;
   palette?: HomePalette; todayRevision?: number; onAgendaLayout?(y: number): void;
   renderSchedule(schedule: BriefingSchedule): ReactNode; focusId?: string | null; focusDate?: string;
 }) {
   const { palette: themePalette } = useMobileTheme();
   const palette = paletteOverride ?? themePalette;
-  const { client, config, session } = usePlatform();
   const [selected, setSelected] = useState(today), [expanded, setExpanded] = useState(false);
-  const [opened, setOpened] = useState<string | null>(null), [reload, setReload] = useState(0);
-  const [result, setResult] = useState<{ key: string; events: PersonalCalendarEvent[]; limited: boolean; personalOnly: boolean } | null>(null);
-  const [error, setError] = useState('');
-  const owner = session?.user.id, integrated = config?.dataSchema === 'worklog';
+  const [opened, setOpened] = useState<string | null>(null);
+  const [nextWeekOpen, setNextWeekOpen] = useState(false);
   const days = calendarDays(selected, expanded);
-  const months = [...new Set(days.filter((d): d is string => !!d).map(d => d.slice(0, 7)))].filter(m => m >= '2000-01' && m <= '2099-12');
-  const monthKey = months.join(','), key = `${owner}:${monthKey}:${revision}:${reload}`;
-  const external = useExternalCalendar(monthKey, revision);
-  const latest = useRef({ owner, key }); latest.current = { owner, key };
+  const months = calendarMonths(days);
+  const calendar = useHomeCalendarData(months.join(','), revision, fallback, repeatingWorks);
+  const { events: combined, integrated, loaded, limited, personalOnly, busy, error, external, reloadLocal } = calendar;
+  const nextWeekDays = nextCalendarWeek(today);
+  const nextWeekMonths = calendarMonths(nextWeekDays);
+  const reuseCalendar = nextWeekMonths.every(month => months.includes(month));
   useEffect(() => { setSelected(today); setOpened(null); }, [today, todayRevision]);
   useEffect(() => {
     if (focusId && focusDate && Number.isFinite(Date.parse(focusDate))) { setSelected(seoulDate(focusDate)); setOpened(focusId); }
   }, [focusId, focusDate]);
-  useEffect(() => {
-    let alive = true;
-    const current = () => alive && latest.current.owner === owner && latest.current.key === key;
-    setError('');
-    if (!integrated || !client || !config || !owner) return;
-    const access = { client, config, ownerId: owner, current };
-    void measureStartup('calendar', () => Promise.all(monthKey.split(',').map(month => readHomeCalendarMonth(access, month))))
-      .then(values => { if (current()) setResult({ key, events: values.flatMap(v => v.events), limited: values.some(v => v.limited), personalOnly: values.some(v => v.personalOnly) }); })
-      .catch(e => { if (current()) { const message = personalCalendarMessage(e); setError(message.includes('입력은 유지') ? '일정을 불러오지 못했습니다. 다시 시도해주세요.' : message); } });
-    return () => { alive = false; };
-  }, [client, config, owner, key, integrated, monthKey]);
-  const loaded = result?.key === key;
-  const busy = integrated && !loaded && !error;
-  // A legacy briefing is only a known window, never evidence of an empty month.
-  const legacy = fallback.map((s, i): PersonalCalendarEvent => ({ id: s.scheduleId || `legacy-${i}`, source: 'personal', title: s.title || '제목 없는 일정', starts_at: s.startsAt || `${s.dateKey}T00:00:00+09:00`, ends_at: null, all_day: !!s.allDay, location: s.location || null, description: '', status: s.status || 'confirmed', updated_at: '', editable: false }));
-  const events = integrated && loaded ? result.events : legacy;
-  const sourceIds=new Set(repeatingWorks.flatMap(w=>w.state.revisions.flatMap(r=>r.sourceScheduleIds||[r.sourceScheduleId]).filter(Boolean)));
-  const projected=repeatingWorks.length?months.flatMap(m=>recurringCalendarEvents(repeatingWorks,m)):[];
-  const combined = mergeCalendarEvents([...events.filter(e=>!sourceIds.has(e.id)),...projected], external.events);
   const rows = eventsOnDay(combined, selected);
-  useEffect(() => { onTodayCount(loaded && (!external.connected || months.includes(today.slice(0, 7))) && !result.limited && !external.restoring && !external.loading && !external.error && !external.limited
-    ? eventsOnDay(combined, today).length : null); }, [result, key, today, onTodayCount, external.events, external.connected, external.restoring, external.loading, external.error, external.limited]);
+  const knownTodayCount = loaded && (!external.connected || months.includes(today.slice(0, 7))) && !limited &&
+    !external.restoring && !external.loading && !external.error && !external.limited ? eventsOnDay(combined, today).length : null;
+  useEffect(() => { onTodayCount(knownTodayCount); }, [knownTodayCount, onTodayCount]);
   const weekendColorByColumn: Partial<Record<number, string>> = { 0: palette.sunday, 6: palette.saturday };
   const action = (label: string, onPress: () => void) => <Pressable accessibilityRole="button" style={styles.action} onPress={onPress}>
     <Text style={[styles.link, { color: palette.accent }]}>{label}</Text>
@@ -76,7 +54,7 @@ export function HomeCalendar({ repeatingWorks = [], onOpenRepeating, revision, t
           onPress={() => { setSelected(expanded ? shiftMonth(selected, -1) : shiftDay(selected, -7)); setOpened(null); }}>
           <LineIcon name="previous" color={palette.text} size={18} />
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel={expanded ? '다음 달' : '다음 주'} disabled={selected >= '2099-12-25'} style={styles.nav}
+        <Pressable accessibilityRole="button" accessibilityLabel={expanded ? '다음 달' : '달력 다음 주로 이동'} disabled={selected >= '2099-12-25'} style={styles.nav}
           onPress={() => { setSelected(expanded ? shiftMonth(selected, 1) : shiftDay(selected, 7)); setOpened(null); }}>
           <LineIcon name="next" color={palette.text} size={18} />
         </Pressable>
@@ -107,6 +85,13 @@ export function HomeCalendar({ repeatingWorks = [], onOpenRepeating, revision, t
         })}
       </View>)}
       {expanded && integrated ? <View style={styles.monthFooter}>{action('내 캘린더 열기', () => onOpenCalendar(selected))}</View> : null}
+      {nextWeekDays[6] <= '2099-12-31' ? <View style={styles.weekFooter}>
+        <Pressable accessibilityRole="button" accessibilityLabel="다음 주" accessibilityHint="다음 주 7일 일정 열기"
+          onPress={() => setNextWeekOpen(true)} style={styles.nextWeek}>
+          <Text style={[styles.link, { color: palette.accent }]}>다음 주</Text>
+          <LineIcon name="next" color={palette.accent} size={16} />
+        </Pressable>
+      </View> : null}
     </View>
     <View style={styles.agenda} onLayout={event => onAgendaLayout?.(event.nativeEvent.layout.y)}>
     <View style={styles.row}>
@@ -119,10 +104,10 @@ export function HomeCalendar({ repeatingWorks = [], onOpenRepeating, revision, t
       </Pressable> : null}
     </View>
     {busy || (!rows.length && (external.restoring || external.loading)) ? <View style={styles.row}><ActivityIndicator /><Text style={[styles.muted, { color: palette.muted }]}>일정 불러오는 중…</Text></View> : null}
-    {error ? <View><Text accessibilityLiveRegion="polite" style={[styles.error, { color: palette.sunday }]}>{error}</Text>{action('일정 다시 불러오기', () => setReload(n => n + 1))}</View> : null}
-    {loaded && result.personalOnly ? <View><Text accessibilityLiveRegion="polite" style={[styles.muted, { color: palette.muted }]}>업무수첩 개인 일정은 표시 중입니다. 회사 일정은 불러오지 못했습니다. ERP 역할 미리보기 중이라면 종료 후 다시 불러와 주세요.</Text>{action('일정 다시 불러오기', () => setReload(n => n + 1))}</View> : null}
-    {(loaded && result.limited && !result.personalOnly) || external.error || external.limited ? <Text accessibilityLiveRegion="polite" style={[styles.error, { color: palette.sunday }]}>일부 일정을 표시할 수 없습니다.</Text> : null}
-    {!busy && !error && !external.restoring && !external.loading && !external.error && !external.limited && !rows.length ? <Text style={[styles.muted, { color: palette.muted }]}>{integrated && loaded && !result.limited ? '이 날짜에 등록된 일정이 없습니다.' : '현재 확인된 일정이 없습니다.'}</Text> : null}
+    {error ? <View><Text accessibilityLiveRegion="polite" style={[styles.error, { color: palette.sunday }]}>{error}</Text>{action('일정 다시 불러오기', reloadLocal)}</View> : null}
+    {personalOnly ? <View><Text accessibilityLiveRegion="polite" style={[styles.muted, { color: palette.muted }]}>업무수첩 개인 일정은 표시 중입니다. 회사 일정은 불러오지 못했습니다. ERP 역할 미리보기 중이라면 종료 후 다시 불러와 주세요.</Text>{action('일정 다시 불러오기', reloadLocal)}</View> : null}
+    {(limited && !personalOnly) || external.error || external.limited ? <Text accessibilityLiveRegion="polite" style={[styles.error, { color: palette.sunday }]}>일부 일정을 표시할 수 없습니다.</Text> : null}
+    {!busy && !error && !external.restoring && !external.loading && !external.error && !external.limited && !rows.length ? <Text style={[styles.muted, { color: palette.muted }]}>{integrated && loaded && !limited ? '이 날짜에 등록된 일정이 없습니다.' : '현재 확인된 일정이 없습니다.'}</Text> : null}
     {rows.length ? <View style={[styles.timeline, { backgroundColor: palette.surface }]}>
       {rows.map((event, index) => {
         const known = fallback.find(s => s.scheduleId === event.id);
@@ -161,6 +146,10 @@ export function HomeCalendar({ repeatingWorks = [], onOpenRepeating, revision, t
     </View> : null}
     {focusId && !busy && !rows.some(row => row.id === focusId) ? <View style={styles.details}>{fallback.find(s => s.scheduleId === focusId) ? renderSchedule(fallback.find(s => s.scheduleId === focusId)!) : <Text style={[styles.muted, { color: palette.muted }]}>선택한 일정은 해당 날짜의 업무일지 또는 내 캘린더에서 확인해주세요.</Text>}</View> : null}
     </View>
+    {nextWeekOpen ? <NextWeekAgenda days={nextWeekDays} data={reuseCalendar ? calendar : undefined}
+      monthKey={nextWeekMonths.join(',')} revision={revision} fallback={fallback} repeatingWorks={repeatingWorks}
+      repeatingLoading={repeatingLoading} repeatingFailed={repeatingFailed} reloadRepeating={reloadRepeating}
+      palette={palette} onClose={() => setNextWeekOpen(false)} /> : null}
   </View>;
 }
 const styles = StyleSheet.create({
@@ -182,6 +171,8 @@ const styles = StyleSheet.create({
   today: { fontWeight: '800' },
   dot: { width: 4, height: 4, borderRadius: 2 },
   monthFooter: { alignItems: 'flex-end' },
+  weekFooter: { alignItems: 'flex-end' },
+  nextWeek: { minHeight: homeControl, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 6 },
   agenda: { gap: 3 },
   timeline: { borderRadius: 12, overflow: 'hidden' },
   event: { minHeight: 50, flexDirection: 'row', alignItems: 'center', gap: 7, paddingRight: 11 },

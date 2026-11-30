@@ -1,13 +1,10 @@
-import { mobileUiMock } from './helpers/mobile-ui-mock.mjs';
-import { measureStartup } from '../mobile/src/features/startup/startup-timing.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { register, createRequire } from 'node:module';
-import { readFileSync } from 'node:fs';
+import { register } from 'node:module';
 register('./helpers/mobile-ts-loader.mjs', import.meta.url);
-const { externalCalendarHook, read } = await import('./helpers/external-calendar-hook.mjs');
+const { calendarModules, calendarNative, calendarPlatform, calendarProps } = await import('./helpers/mobile-home-calendar-runtime.mjs');
 const model = await import('../mobile/src/features/home/home-calendar-model.ts');
-const { mobileThemeForMode, homePalette, homeControl, captureBlue } = await import('../mobile/src/ui/theme.ts');const mobileTheme = mobileThemeForMode('light');
+const { homePalette, captureBlue } = await import('../mobile/src/ui/theme.ts');
 const { homeHarness, nodes, words } = await import('./helpers/mobile-home-harness.mjs');
 
 test('Home focuses the recorded date immediately after a memo becomes a schedule',()=>{
@@ -30,6 +27,9 @@ test('calendar dates use Seoul, Sunday weeks and complete leap/month/year bounda
  assert.equal(model.calendarDays('2026-08-01', true).length, 42);
  assert.equal(model.shiftMonth('2026-12-31', 1), '2027-01-01');
  assert.equal(model.calendarDays('2027-01-01', false)[0], '2026-12-27');
+ const yearEnd = model.nextCalendarWeek('2026-12-23');
+ assert.deepEqual(yearEnd, ['2026-12-27','2026-12-28','2026-12-29','2026-12-30','2026-12-31','2027-01-01','2027-01-02']);
+ assert.deepEqual(model.calendarMonths(yearEnd), ['2026-12','2027-01']);
 });
 test('duration overlap is end-exclusive, deduplicated and private; point events keep Seoul midnight', () => {
  const span = event('span', '2026-10-31T00:00:00+09:00', '2026-11-02T00:00:00+09:00', { all_day: true });
@@ -40,17 +40,12 @@ test('duration overlap is end-exclusive, deduplicated and private; point events 
  assert.equal(model.calendarTime(event('span','2026-10-31T23:00+09:00','2026-11-02T01:00+09:00'),'2026-11-01'),'계속');
 });
 function calendarHarness(request, getConnection) {
- const ts=createRequire(new URL('../mobile/package.json',import.meta.url))('typescript');
  const slots=[], effects=[];let cursor=0, pending=[];
  const element=(type,props,...children)=>({type,props:{...props,children}});
  const React={createElement:element,useState(init){const i=cursor++;if(!(i in slots))slots[i]=typeof init==='function'?init():init;return[slots[i],v=>slots[i]=typeof v==='function'?v(slots[i]):v];},useRef(init){const i=cursor++;return slots[i]||=( {current:init} );},useEffect(fn,deps){const i=cursor++;if(!effects[i]||deps.some((v,j)=>v!==effects[i].deps[j]))pending.push(()=>{effects[i]?.cleanup?.();effects[i]={deps,cleanup:fn()};});}};
- const native={...Object.fromEntries(['ActivityIndicator','Pressable','Text','View'].map(x=>[x,x])),StyleSheet:{create:x=>x},AppState:{addEventListener:()=>({remove(){}})}};
- const platform={client:{},config:{dataSchema:'worklog'},session:{user:{id:'owner'}}};
- const externalHook=externalCalendarHook(React,native,getConnection);
- const props={today:'2026-11-30',revision:0,fallback:[],onOpenCalendar:()=>{},onTodayCount:()=>{},renderSchedule:s=>element('Text',{},s.title)};
- const exp={},code=ts.transpileModule(readFileSync('mobile/src/features/home/home-calendar.tsx','utf8'),{compilerOptions:{jsx:ts.JsxEmit.React,module:ts.ModuleKind.CommonJS}}).outputText;
- new Function('React','require','exports',code)(React,name=>mobileUiMock(name,native)??(name.endsWith('/startup-timing')?{measureStartup}:name==='react'?React:name==='react-native'?native:name.includes('use-external-calendar')?externalHook:name.endsWith('calendar-read')?read:name.includes('platform-provider')?{usePlatform:()=>platform}:name.includes('personal-calendar-api')?{readHomeCalendarMonth:(access,month)=>request(access,'get_my_calendar_month',{p_month:month+'-01'}),personalCalendarMessage:()=> '일정 조회 실패'}:name.includes('home-calendar-model')?model:name.includes('record-row-styles')?{recordRowStyles:{taskTitle:'memoTitle',taskMeta:'memoMeta'}}:name.endsWith('line-icon')?{LineIcon:'LineIcon'}:name.endsWith('home-reminder-status')?{useReminderStatus:()=> '알림 확인 필요'}:{mobileTheme,homePalette,homeControl,captureBlue}),exp);
- return {props,platform,render(){cursor=0;const tree=exp.HomeCalendar(props);const run=pending;pending=[];run.forEach(f=>f());return tree;},close(){effects.forEach(e=>e?.cleanup?.());}};
+ const platform = calendarPlatform(), props = calendarProps();
+ const { HomeCalendar } = calendarModules(React, calendarNative, platform, request, getConnection);
+ return {props,platform,render(){cursor=0;const tree=HomeCalendar(props);const run=pending;pending=[];run.forEach(f=>f());return tree;},close(){effects.forEach(e=>e?.cleanup?.());}};
 }
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 const eventButton = (h, title) => {
