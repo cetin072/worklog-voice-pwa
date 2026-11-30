@@ -10,6 +10,12 @@ export type PatchNoteEntry = {
 export const MOBILE_PATCH_NOTES: PatchNoteEntry[] = [
   {
     date: '2026-11-30',
+    title: '아이보리 시작 화면과 라이트 모드',
+    summary: '수첩과 달력 그림으로 시작 화면을 새롭게 꾸몄습니다.',
+    items: ['라이트 모드에 부드러운 아이보리 바탕과 남색 글자를 적용했습니다.', '시작 화면에서 업무공간 연결과 일정 준비 상태를 확인할 수 있습니다.'],
+  },
+  {
+    date: '2026-11-30',
     title: '앱을 열 때 업데이트 확인',
     summary: '앱을 열거나 다시 돌아왔을 때 Google Play에서 받을 수 있는 새 버전이 있는지 확인합니다.',
     items: ['업데이트 안내에서 Play 스토어로 이동하거나 나중에로 닫을 수 있습니다.'],

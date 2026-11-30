@@ -8,13 +8,13 @@ const requireTestDependency=createRequire(new URL('../mobile/package.json',impor
 const ts=requireTestDependency('typescript');
 const sourceUrl=new URL('../mobile/src/features/startup/startup-screen.tsx',import.meta.url);
 const source=readFileSync(sourceUrl,'utf8');
-const launcherUrl=new URL('../mobile/assets/icons/worklog-launcher-1024.png',import.meta.url).href;
+const artworkUrl=new URL('../mobile/assets/brand/startup-planner.jpg',import.meta.url).href;
 const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText;
 function harness(){
  let states=[],effects=[],cursor=0,ec=0,timers=new Set();
  const react={useState(initial){const i=cursor++;if(!(i in states))states[i]=initial;return [states[i],value=>{states[i]=typeof value==='function'?value(states[i]):value;}];},useEffect(effect,deps){const i=ec++;const old=effects[i];if(!old||deps.some((v,j)=>v!==old.deps[j])){old?.cleanup?.();effects[i]={deps,cleanup:effect()};}}};
  const module={exports:{}};
- const native={View:'View',Image:'Image',ScrollView:'ScrollView',ActivityIndicator:'Spinner',StyleSheet:{create:x=>x}};
+ const native={View:'View',Text:'Text',Image:'Image',ScrollView:'ScrollView',ActivityIndicator:'Spinner',StyleSheet:{create:x=>x}};
  function requireStartup(name) {
    if (name==='react') return react;
    if (name==='react-native') return native;
@@ -22,14 +22,15 @@ function harness(){
      const jsx=(type,props)=>({type,props});
      return {jsx,jsxs:jsx,Fragment:'Fragment'};
    }
-   if (name.endsWith('.png')) return new URL(name,sourceUrl).href;
+   if (name==='expo-status-bar') return {StatusBar:'StatusBar'};
+   if (name.endsWith('.jpg')) return new URL(name,sourceUrl).href;
    return mobileUiMock(name,native)??requireTestDependency(name);
  }
  new Function('require','exports','setTimeout','clearTimeout',compiled)(requireStartup,module.exports,fn=>{timers.add(fn);return fn;},fn=>timers.delete(fn));
  return {render(props={}){cursor=0;ec=0;return module.exports.StartupScreen(props);},expire(){for(const fn of [...timers]){timers.delete(fn);fn();}},get pending(){return timers.size;}};
 }
 function flatten(node){return !node||typeof node!=='object'?[]:[node,...[node.props?.children].flat(Infinity).flatMap(flatten)];}
-test('startup shows the approved launcher, title, one tagline, and the status for the current stage',()=>{
+test('startup shows the approved ivory brand, artwork and current stage',()=>{
  const h=harness();
  const stages=[
    ['account','내 업무공간에 연결하고 있어요'],
@@ -37,9 +38,9 @@ test('startup shows the approved launcher, title, one tagline, and the status fo
  ];
  for(const [stage,message] of stages){
    const nodes=flatten(h.render({stage}));
-   assert.equal(nodes.find(n=>n.type==='Image')?.props.source,launcherUrl);
+   assert.equal(nodes.find(n=>n.type==='Image')?.props.source,artworkUrl);
    assert.deepEqual(nodes.filter(n=>n.type==='Text').map(n=>n.props.children),[
-     '업무수첩','말하면 기록되고, 일정까지 한눈에',message,
+     '나의 개인 업무공간','업무수첩','당신의 하루를\n놓치지 않도록.',message,
    ]);
    assert.equal(nodes.find(n=>n.props.accessibilityLiveRegion==='polite')?.props.children,message);
  }
