@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { BriefingSchedule } from '@/src/platform/worklog-api';
+import type { PersonalCalendarEvent } from '../calendar/personal-calendar-api';
 import { CALENDAR_WEEKDAYS, calendarDays, calendarMonths, calendarTime, eventsOnDay, nextCalendarWeek, seoulDate, shiftDay, shiftMonth } from './home-calendar-model';
 import { useHomeCalendarData } from './use-home-calendar-data';
 import { NextWeekAgenda } from './next-week-agenda';
@@ -11,12 +12,13 @@ import { ScheduleReminderWarning } from './schedule-reminder-label';
 import { captureBlue, homeControl, type HomePalette } from '@/src/ui/theme';
 import { LineIcon } from '@/src/ui/line-icon';
 
-export function HomeCalendar({ repeatingWorks = [], repeatingLoading = false, repeatingFailed = false, reloadRepeating, onOpenRepeating, revision, today, fallback, onOpenCalendar, palette: paletteOverride, todayRevision = 0, onAgendaLayout, renderSchedule, focusId, focusDate, onTodayCount }: {
+export function HomeCalendar({ repeatingWorks = [], repeatingLoading = false, repeatingFailed = false, reloadRepeating, onOpenRepeating, revision, today, fallback, onOpenCalendar, onEditSchedule, palette: paletteOverride, todayRevision = 0, onAgendaLayout, renderSchedule, focusId, focusDate, onTodayCount }: {
   repeatingWorks?: RepeatingWork[]; onOpenRepeating?(id:string,date?:string): void;
   repeatingLoading?: boolean; repeatingFailed?: boolean; reloadRepeating?(): void;
   revision: number; today: string; fallback: BriefingSchedule[]; onOpenCalendar(day?: string, create?: boolean): void; onTodayCount(count: number | null): void;
   palette?: HomePalette; todayRevision?: number; onAgendaLayout?(y: number): void;
   renderSchedule(schedule: BriefingSchedule): ReactNode; focusId?: string | null; focusDate?: string;
+  onEditSchedule?(event: PersonalCalendarEvent): void;
 }) {
   const { palette: themePalette } = useMobileTheme();
   const palette = paletteOverride ?? themePalette;
@@ -113,10 +115,13 @@ export function HomeCalendar({ repeatingWorks = [], repeatingLoading = false, re
         const known = fallback.find(s => s.scheduleId === event.id);
         const repeating = event.id.startsWith('repeat:');
         const externalEvent = event.source === 'external';
+        const canEdit = onEditSchedule && loaded && event.source === 'personal' && !repeating
+          && (event.editable || event.linkedRecord || (!personalOnly && event.editable === false));
         return <View key={event.id}>
+          <View style={[styles.eventRow, index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: palette.line }]}>
           <Pressable accessibilityRole="button" accessibilityLabel={`${calendarTime(event, selected)} ${event.title}`}
             accessibilityHint="일정 상세 열기" accessibilityState={{ expanded: opened === event.id }}
-            style={[styles.event, index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: palette.line }]}
+            style={styles.event}
             onPress={() => repeating ? onOpenRepeating?.(event.id, seoulDate(event.starts_at)) : setOpened(id => id === event.id ? null : event.id)}>
             <View style={styles.track} accessible={false}>
               {index > 0 ? <View style={[styles.trackBefore, { backgroundColor: palette.line }]} /> : null}
@@ -133,13 +138,18 @@ export function HomeCalendar({ repeatingWorks = [], repeatingLoading = false, re
             </View>
             <LineIcon name="next" color={palette.muted} size={16} />
           </Pressable>
+          {canEdit ? <Pressable accessibilityRole="button" accessibilityLabel={`${event.title} 수정`}
+            style={styles.edit} onPress={() => onEditSchedule(event)}>
+            <LineIcon name="pencil" color={palette.accent} size={18} />
+          </Pressable> : null}
+          </View>
           {opened === event.id ? <View style={styles.details}>
             {known ? renderSchedule(known) : <>
               {event.location ? <Text style={{ color: palette.text }}>{event.location}</Text> : null}
               {event.description ? <Text style={{ color: palette.text }}>{event.description}</Text> : null}
             </>}
             {externalEvent ? <Text style={[styles.muted, { color: palette.muted }]}>Google 캘린더 · 읽기 전용</Text> : null}
-            {!externalEvent && integrated ? action('내 캘린더에서 확인·수정', () => onOpenCalendar(selected)) : null}
+            {!externalEvent && integrated && !canEdit ? action('내 캘린더에서 확인', () => onOpenCalendar(selected)) : null}
           </View> : null}
         </View>;
       })}
@@ -175,7 +185,9 @@ const styles = StyleSheet.create({
   nextWeek: { minHeight: homeControl, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 6 },
   agenda: { gap: 3 },
   timeline: { borderRadius: 12, overflow: 'hidden' },
-  event: { minHeight: 50, flexDirection: 'row', alignItems: 'center', gap: 7, paddingRight: 11 },
+  eventRow: { flexDirection: 'row', alignItems: 'stretch' },
+  event: { flex: 1, minHeight: 50, flexDirection: 'row', alignItems: 'center', gap: 7, paddingRight: 8 },
+  edit: { minWidth: homeControl, minHeight: homeControl, alignItems: 'center', justifyContent: 'center' },
   track: { alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center', width: 26 },
   trackBefore: { position: 'absolute', top: 0, bottom: '50%', width: 1 },
   trackAfter: { position: 'absolute', top: '50%', bottom: 0, width: 1 },

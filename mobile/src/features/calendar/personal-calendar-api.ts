@@ -1,6 +1,6 @@
 import { verifiedPublicRpc, type VerifiedRpcAccess } from '@/src/platform/verified-public-rpc';
 import { getFreshAccessToken } from '@/src/platform/authenticated-access';
-export type PersonalCalendarEvent = {id: string;source: string;title: string;starts_at: string;ends_at: string|null;all_day: boolean;location: string|null;description: string;status: string;updated_at: string;editable: boolean};
+export type PersonalCalendarEvent = {id: string;source: string;title: string;starts_at: string;ends_at: string|null;all_day: boolean;location: string|null;description: string;status: string;updated_at: string;editable: boolean;linkedRecord?: boolean};
 export type CalendarMonth = {month: string;today: string;events: PersonalCalendarEvent[];limited: boolean;personalOnly?: boolean};
 export type CalendarAccess = VerifiedRpcAccess;
 /** Same ERP RPCs and schedule IDs. Token pinned to verified owner, never a mirror. */
@@ -46,11 +46,13 @@ export async function readHomeCalendarMonth(access: CalendarAccess, month: strin
     const todayEnd=new Date(Date.parse(today+'T00:00:00Z')+86_400_000).toISOString().slice(0,10)+'T00:00:00+09:00';
     const overlap=(lo:string,hi:string)=>'and(starts_at.lt.'+hi+',or(ends_at.gt.'+lo+',and(ends_at.is.null,starts_at.gte.'+lo+')))';
     const rows=await get('schedules',new URLSearchParams({
-      select:'id,title,starts_at,ends_at,all_day,location,description,status,updated_at',
+      select:'id,title,starts_at,ends_at,all_day,location,description,status,updated_at,work_record_id:metadata->>workRecordId,reminder_record_id:metadata->>reminderWorkRecordId',
       workspace_id:'eq.'+workspaces[0].id,created_by_user_id:'eq.'+ownerId,status:'in.(confirmed,tentative)',
       or:'('+overlap(start,end)+','+overlap(todayStart,todayEnd)+')',order:'starts_at.asc,id.asc',limit:'1000'
     }));
-    const events=rows.map(row=>({...row,source:'personal',editable:false}));
+    const events=rows.map(({work_record_id,reminder_record_id,...row})=>({
+      ...row, source:'personal', editable:false, linkedRecord:Boolean(work_record_id || reminder_record_id),
+    }));
     return {month,today,events,limited:true,personalOnly:true};
   } finally {
     clearTimeout(timer);

@@ -2,6 +2,22 @@ import type { PlatformSupabaseClient } from '../../platform/supabase';
 import { calendarEventId } from './calendar-export';
 import { readCalendarSource, type CalendarSource } from './calendar-source';
 
+export async function readLinkedScheduleRecordId(client: PlatformSupabaseClient, scheduleId: string, owner: string, current: () => boolean) {
+  calendarEventId(scheduleId);
+  const { data: row, error } = await client.from('schedules')
+    .select('id,created_by_user_id,metadata')
+    .eq('id', scheduleId).eq('created_by_user_id', owner).in('status', ['confirmed', 'tentative']).single();
+  const actor = await client.auth.getUser();
+  if (!current() || actor.error || actor.data.user?.id !== owner) throw Error('SOURCE_OWNER_CHANGED');
+  if (error || row?.id !== scheduleId || row.created_by_user_id !== owner) throw Error('SOURCE_UNAVAILABLE');
+  const { workRecordId, reminderWorkRecordId } = row.metadata ?? {};
+  if (workRecordId && reminderWorkRecordId && workRecordId !== reminderWorkRecordId) throw Error('SOURCE_UNAVAILABLE');
+  const recordId = workRecordId ?? reminderWorkRecordId;
+  if (typeof recordId !== 'string') throw Error('SOURCE_UNAVAILABLE');
+  calendarEventId(recordId);
+  return recordId;
+}
+
 /** RLS-owned record dates are independent of native reminder reservations. */
 export async function readRecordCalendarSource(client: PlatformSupabaseClient, id: string, owner: string, current: () => boolean): Promise<CalendarSource> {
   calendarEventId(id);

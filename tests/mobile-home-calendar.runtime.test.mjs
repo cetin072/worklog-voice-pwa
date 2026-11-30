@@ -54,6 +54,36 @@ const eventButton = (h, title) => {
  return item;
 };
 const button=(h,label)=>{const n=nodes(h.render()).find(n=>n.type==='Pressable'&&(n.props.accessibilityLabel===label||words(n).trim()===label));assert.ok(n,'button '+label);return n;};
+test('the selected date has independent edit targets for personal and voice-linked schedules', async () => {
+ const start = '2026-12-01T09:00:00+09:00';
+ const voice = event('voice', start, null, {title:'2수진 담당자 미팅', editable:false});
+ const personal = event('personal', start, null, {editable:true});
+ const google = event('google', start, null, {source:'external', editable:false});
+ const h = calendarHarness(async (_access, _name, body) => ({events:body.p_month.startsWith('2026-12') ? [voice, personal, google] : []}));
+ const opened = [];
+ h.props.onEditSchedule = row => opened.push(row);
+ h.render(); await flush();
+ button(h,'2026-12-01 일정 있음').props.onPress();
+ button(h,voice.title + ' 수정').props.onPress();
+ button(h,'personal 수정').props.onPress();
+ assert.deepEqual(opened, [voice, personal]);
+ assert.equal(eventButton(h,voice.title).props.accessibilityState.expanded, false);
+ assert.ok(!nodes(h.render()).some(node => node.props?.accessibilityLabel === 'google 수정'));
+ h.close();
+});
+test('voice schedule feedback exposes the stored title and opens the same edit entry point', () => {
+ const title = '2수진 담당자 미팅';
+ const saved = { id:'voice-schedule', title };
+ const opened = [];
+ const h = homeHarness({
+  savedReminder:{ target:{scheduleId:saved.id,title}, message:`일정 저장 · ${title}`, transient:true, voiceSchedule:true },
+  openScheduleEditor:schedule=>opened.push(schedule), briefing:null, structure:{today:[],overdue:[],upcoming:[],undated:[]},
+ });
+ assert.match(words(h.render()),new RegExp(title));
+ const edit = nodes(h.render()).find(node=>node.props?.accessibilityLabel === '방금 저장한 일정 수정');
+ edit.props.onPress();
+ assert.deepEqual(opened,[saved]);
+});
 test('actual Home calendar loads both months of a crossing week, selects dates, expands and rejects late owner results', async () => {
  const calls=[],waiting=[];const h=calendarHarness((access,name,body)=>new Promise(resolve=>{calls.push({access,name,body});waiting.push(resolve);}));
  let count;h.props.onTodayCount=value=>count=value;
