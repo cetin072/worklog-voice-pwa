@@ -20,6 +20,16 @@ export function calendarDays(selected: string, expanded: boolean): (string | nul
   const length = Math.ceil((offset + count) / 7) * 7;
   return Array.from({ length }, (_, i) => i < offset || i >= offset + count ? null : shiftDay(first, i - offset));
 }
+
+export function calendarMonths(days: (string | null)[]) {
+  return [...new Set(days.filter((day): day is string => day !== null).map(day => day.slice(0, 7)))]
+    .filter(month => /^20\d{2}-\d{2}$/.test(month));
+}
+
+export function nextCalendarWeek(today: string) {
+  return calendarDays(shiftDay(today, 7), false).filter((day): day is string => day !== null);
+}
+
 export function eventsOnDay(events: PersonalCalendarEvent[], day: string) {
   const start = Date.parse(day + 'T00:00:00+09:00'), end = start + 86400000;
   const unique = new Map<string, PersonalCalendarEvent>();

@@ -7,8 +7,12 @@ import { readFileSync } from 'node:fs';
 register('./helpers/mobile-ts-loader.mjs', import.meta.url);
 const { externalCalendarHook, read } = await import('./helpers/external-calendar-hook.mjs');
 const model = await import('../mobile/src/features/home/home-calendar-model.ts');
-const { mobileThemeForMode, homePalette, homeControl, captureBlue } = await import('../mobile/src/ui/theme.ts');const mobileTheme = mobileThemeForMode('light');
+const recurringCalendar = await import('../mobile/src/features/recurring/recurrence-calendar.ts');
+const { newRepeatState } = await import('../mobile/src/features/recurring/recurrence-model.ts');
+const { homePalette, captureBlue } = await import('../mobile/src/ui/theme.ts');
 const { homeHarness, nodes, words } = await import('./helpers/mobile-home-harness.mjs');
+const requireMobile = createRequire(new URL('../mobile/package.json', import.meta.url));
+const ts = requireMobile('typescript');
 
 test('Home focuses the recorded date immediately after a memo becomes a schedule',()=>{
  const id='converted', startsAt='2026-12-15T15:00:00+09:00';
@@ -30,6 +34,9 @@ test('calendar dates use Seoul, Sunday weeks and complete leap/month/year bounda
  assert.equal(model.calendarDays('2026-08-01', true).length, 42);
  assert.equal(model.shiftMonth('2026-12-31', 1), '2027-01-01');
  assert.equal(model.calendarDays('2027-01-01', false)[0], '2026-12-27');
+ const yearEnd = model.nextCalendarWeek('2026-12-23');
+ assert.deepEqual(yearEnd, ['2026-12-27','2026-12-28','2026-12-29','2026-12-30','2026-12-31','2027-01-01','2027-01-02']);
+ assert.deepEqual(model.calendarMonths(yearEnd), ['2026-12','2027-01']);
 });
 test('duration overlap is end-exclusive, deduplicated and private; point events keep Seoul midnight', () => {
  const span = event('span', '2026-10-31T00:00:00+09:00', '2026-11-02T00:00:00+09:00', { all_day: true });
@@ -39,18 +46,45 @@ test('duration overlap is end-exclusive, deduplicated and private; point events 
  assert.equal(model.calendarTime(span,'2026-11-01'),'종일');
  assert.equal(model.calendarTime(event('span','2026-10-31T23:00+09:00','2026-11-02T01:00+09:00'),'2026-11-01'),'계속');
 });
+function calendarModules(React, native, platform, request, getConnection) {
+ const imports = {
+  react: React, 'react-native': native, 'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
+  './home-calendar-model': model, '../calendar/use-external-calendar': externalCalendarHook(React, native, getConnection),
+  '../calendar/calendar-read': read, '../recurring/recurrence-calendar': recurringCalendar,
+  '../startup/startup-timing': { measureStartup }, '@/src/providers/platform-provider': { usePlatform: () => platform },
+  '../calendar/personal-calendar-api': {
+   readHomeCalendarMonth: (access, month) => request(access, 'get_my_calendar_month', { p_month: month + '-01' }),
+   personalCalendarMessage: () => '일정 조회 실패',
+  },
+  '@/src/ui/line-icon': { LineIcon: 'LineIcon' },
+  './schedule-reminder-label': { ScheduleReminderWarning: 'ScheduleReminderWarning' },
+ };
+ function compile(file) {
+  const source = readFileSync(`mobile/src/features/home/${file}`, 'utf8');
+  const { outputText } = ts.transpileModule(source, { compilerOptions: { jsx: ts.JsxEmit.React, module: ts.ModuleKind.CommonJS } });
+  const exports = {};
+  new Function('React', 'require', 'exports', outputText)(React, name => mobileUiMock(name, native) ?? imports[name], exports);
+  return exports;
+ }
+ imports['./use-home-calendar-data'] = compile('use-home-calendar-data.ts');
+ imports['./next-week-agenda'] = compile('next-week-agenda.tsx');
+ return compile('home-calendar.tsx');
+}
+
+const calendarNative = {
+ ...Object.fromEntries(['ActivityIndicator','Modal','Pressable','ScrollView','Text','View'].map(name => [name, name])),
+ StyleSheet: { create: styles => styles, hairlineWidth: 1 }, AppState: { addEventListener: () => ({ remove() {} }) },
+};
+const calendarPlatform = () => ({ client: {}, config: { dataSchema: 'worklog' }, session: { user: { id: 'owner' } } });
+const calendarProps = () => ({ today: '2026-11-30', revision: 0, fallback: [], onOpenCalendar() {}, onTodayCount() {}, renderSchedule: schedule => schedule.title });
+
 function calendarHarness(request, getConnection) {
- const ts=createRequire(new URL('../mobile/package.json',import.meta.url))('typescript');
  const slots=[], effects=[];let cursor=0, pending=[];
  const element=(type,props,...children)=>({type,props:{...props,children}});
  const React={createElement:element,useState(init){const i=cursor++;if(!(i in slots))slots[i]=typeof init==='function'?init():init;return[slots[i],v=>slots[i]=typeof v==='function'?v(slots[i]):v];},useRef(init){const i=cursor++;return slots[i]||=( {current:init} );},useEffect(fn,deps){const i=cursor++;if(!effects[i]||deps.some((v,j)=>v!==effects[i].deps[j]))pending.push(()=>{effects[i]?.cleanup?.();effects[i]={deps,cleanup:fn()};});}};
- const native={...Object.fromEntries(['ActivityIndicator','Pressable','Text','View'].map(x=>[x,x])),StyleSheet:{create:x=>x},AppState:{addEventListener:()=>({remove(){}})}};
- const platform={client:{},config:{dataSchema:'worklog'},session:{user:{id:'owner'}}};
- const externalHook=externalCalendarHook(React,native,getConnection);
- const props={today:'2026-11-30',revision:0,fallback:[],onOpenCalendar:()=>{},onTodayCount:()=>{},renderSchedule:s=>element('Text',{},s.title)};
- const exp={},code=ts.transpileModule(readFileSync('mobile/src/features/home/home-calendar.tsx','utf8'),{compilerOptions:{jsx:ts.JsxEmit.React,module:ts.ModuleKind.CommonJS}}).outputText;
- new Function('React','require','exports',code)(React,name=>mobileUiMock(name,native)??(name.endsWith('/startup-timing')?{measureStartup}:name==='react'?React:name==='react-native'?native:name.includes('use-external-calendar')?externalHook:name.endsWith('calendar-read')?read:name.includes('platform-provider')?{usePlatform:()=>platform}:name.includes('personal-calendar-api')?{readHomeCalendarMonth:(access,month)=>request(access,'get_my_calendar_month',{p_month:month+'-01'}),personalCalendarMessage:()=> '일정 조회 실패'}:name.includes('home-calendar-model')?model:name.includes('record-row-styles')?{recordRowStyles:{taskTitle:'memoTitle',taskMeta:'memoMeta'}}:name.endsWith('line-icon')?{LineIcon:'LineIcon'}:name.endsWith('home-reminder-status')?{useReminderStatus:()=> '알림 확인 필요'}:{mobileTheme,homePalette,homeControl,captureBlue}),exp);
- return {props,platform,render(){cursor=0;const tree=exp.HomeCalendar(props);const run=pending;pending=[];run.forEach(f=>f());return tree;},close(){effects.forEach(e=>e?.cleanup?.());}};
+ const platform = calendarPlatform(), props = calendarProps();
+ const { HomeCalendar } = calendarModules(React, calendarNative, platform, request, getConnection);
+ return {props,platform,render(){cursor=0;const tree=HomeCalendar(props);const run=pending;pending=[];run.forEach(f=>f());return tree;},close(){effects.forEach(e=>e?.cleanup?.());}};
 }
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 const eventButton = (h, title) => {
@@ -203,4 +237,90 @@ test('home labels personal-only results, keeps the count unknown, and retries th
   assert.equal(lastCount,null);
   const prior=calls;button(h,'일정 다시 불러오기').props.onPress();h.render();await flush();
   assert.ok(calls>prior);h.close();
+});
+
+async function mountAgenda(t, props, request, getConnection) {
+ const React = requireMobile('react');
+ const { act, create } = requireMobile('react-test-renderer');
+ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+ const { HomeCalendar } = calendarModules(React, calendarNative, calendarPlatform(), request, getConnection);
+ const render = () => React.createElement(HomeCalendar, { ...calendarProps(), ...props });
+ let renderer;
+ await act(async () => { renderer = create(render()); });
+ t.after(() => act(() => renderer.unmount()));
+ const screen = () => renderer.root.findByType('Modal');
+ const text = node => typeof node === 'string' ? node : node.children.map(text).join('');
+ return {
+  screen, act,
+  modalCount: () => renderer.root.findAllByType('Modal').length,
+  scrolls: () => screen().findAllByType('ScrollView'),
+  rows: () => screen().findAllByType('Pressable').filter(node => /요일,/.test(node.props.accessibilityLabel ?? '')),
+  press: label => act(async () => {
+   const button = renderer.root.findAllByType('Pressable').find(node => node.props.accessibilityLabel === label || text(node) === label);
+   assert.ok(button, label);
+   button.props.onPress();
+  }),
+  update: patch => act(async () => { Object.assign(props, patch); renderer.update(render()); }),
+  content: (node = screen()) => node.findAllByType('Text').map(text).join('\n'),
+ };
+}
+
+test('Home next week opens seven dates, groups Google and recurring events, then opens one chronological day and returns', async t => {
+ const local = event('거래처 미팅', '2026-12-08T14:00:00+09:00', '2026-12-08T14:30:00+09:00');
+ const oldSeries = event('기존 반복 원본', '2026-12-08T15:00:00+09:00');
+ const state = newRepeatState('주간 점검', { kind: 'weekly', anchor: '2026-12-01', interval: 1, weekdays: [2], unit: 'day' }, '15:00');
+ state.revisions[0].sourceScheduleId = oldSeries.id;
+ const calls = [];
+ const google = {
+  info: () => ({ expired: false, expiresAt: Date.now() + 60_000 }), status: () => ({ generation: 1 }),
+  readEvents: async () => ({ limited: false, events: [
+   event('external:new', '2026-12-08T16:00:00+09:00', null, { source: 'external', title: '현장 방문' }),
+   { ...local, id: 'external:copy', source: 'external', linkedScheduleId: local.id },
+  ] }),
+ };
+ const h = await mountAgenda(t, { repeatingWorks: [{ workRecordId: 'weekly', state, version: 0 }] }, async (_, name, args) => {
+  assert.equal(name, 'get_my_calendar_month');
+  calls.push(args.p_month);
+  return { events: args.p_month === '2026-12-01' ? [oldSeries, local] : [], limited: false };
+ }, () => google);
+ await h.press('다음 주');
+ assert.match(h.content(), /12월 6일 일요일 ~ 12월 12일 토요일/);
+ assert.equal(h.rows().length, 7);
+ const week = h.scrolls()[0];
+ const label = '12월 8일 화요일, 14:00 거래처 미팅, 외 2건';
+ await h.press(label);
+ assert.match(h.content(), /12월 8일 화요일 일정/);
+ assert.match(h.content(h.scrolls()[1]), /14:00\n거래처 미팅\n15:00\n↻ 주간 점검\n16:00\n현장 방문/);
+ assert.doesNotMatch(h.content(h.scrolls()[1]), /기존 반복 원본/);
+ assert.equal(week.props.importantForAccessibility, 'no-hide-descendants');
+ await h.act(async () => h.screen().props.onRequestClose());
+ assert.equal(h.scrolls()[0], week);
+ assert.equal(week.props.importantForAccessibility, 'auto');
+ await h.press('홈으로 돌아가기');
+ assert.equal(h.modalCount(), 0);
+ assert.deepEqual(calls, ['2026-11-01','2026-12-01']);
+});
+
+test('next week across years loads its months only on opening and distinguishes pending, partial and empty', async t => {
+ const calls = [];
+ const month = Promise.withResolvers();
+ let restoring = true;
+ const google = { info: () => null, status: () => ({ generation: 0, connecting: restoring }) };
+ const h = await mountAgenda(t, { today: '2026-12-23', repeatingLoading: true }, async (_, _name, args) => {
+  calls.push(args.p_month);
+  return args.p_month === '2027-01-01' && calls.length === 3 ? month.promise : { events: [], limited: false };
+ }, () => google);
+ assert.deepEqual(calls, ['2026-12-01']);
+ await h.press('다음 주');
+ assert.deepEqual(calls, ['2026-12-01','2026-12-01','2027-01-01']);
+ assert.match(h.content(), /일정 불러오는 중/);
+ assert.doesNotMatch(h.content(), /일정 없음/);
+ await h.act(async () => month.reject(Error('offline')));
+ restoring = false;
+ await h.update({ repeatingLoading: false });
+ await h.press('1월 1일 금요일, 일정 확인 필요');
+ assert.match(h.content(), /일정 조회 실패/);
+ assert.doesNotMatch(h.content(), /일정 없음/);
+ await h.press('다시 불러오기');
+ assert.match(h.content(h.scrolls()[1]), /일정 없음/);
 });

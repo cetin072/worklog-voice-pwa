@@ -1481,6 +1481,9 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
       <View onLayout={event => { agendaTop.current = event.nativeEvent.layout.y; }}>
         <HomeCalendar palette={homeColors} todayRevision={calendarTodayRevision}
           onAgendaLayout={y => { agendaOffset.current = y; }} repeatingWorks={recurring.works}
+          repeatingLoading={config?.dataSchema === 'worklog' && !recurring.loaded}
+          repeatingFailed={config?.dataSchema === 'worklog' && Boolean(recurring.error)}
+          reloadRepeating={() => void recurring.reload()}
           onOpenRepeating={(id,date) => setRepeatDetail({ workId: id.split(':')[1], focusDate: date })}
           key={`home-calendar:${session.user.id}`} today={briefing?.today || seoulTodayKey()}
           revision={homeCalendarRevision} fallback={allSchedules} focusId={notificationScheduleId}
