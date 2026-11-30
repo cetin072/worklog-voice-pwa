@@ -19,19 +19,23 @@ const timeKey=(v: string)=>new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Seoul
 const shift=(v: string,n: number)=>new Date(Date.parse(v+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
 type Draft={id: string;requestId: string;revision: string|null;title: string;date: string;time: string;endDate: string;endTime: string;location: string;description: string};
 type Picker='date'|'time'|'endDate'|'endTime';
-function newCalendarDraft(date: string): Draft {
-  return { id: Crypto.randomUUID(), requestId: Crypto.randomUUID(), revision: null, title: '',
-    date, time: '', endDate: '', endTime: '', location: '', description: '' };
+function calendarDraft(date: string, row?: PersonalCalendarEvent): Draft {
+  return { id: row?.id ?? Crypto.randomUUID(), requestId: Crypto.randomUUID(), revision: row?.updated_at ?? null,
+    title: row?.title ?? '', date: row ? dateKey(row.starts_at) : date,
+    time: row && !row.all_day ? timeKey(row.starts_at) : '',
+    endDate: row?.ends_at ? (row.all_day ? shift(dateKey(row.ends_at), -1) : dateKey(row.ends_at)) : '',
+    endTime: row?.ends_at && !row.all_day ? timeKey(row.ends_at) : '',
+    location: row?.location ?? '', description: row?.description ?? '' };
 }
-export function PersonalCalendarSheet({onClose,onSaved,initialDate,startInDraft=false,repeatingWorks=[],onOpenRepeating}: {repeatingWorks?: RepeatingWork[];onOpenRepeating?(id:string,date?:string):void;onClose(): void;onSaved(): void;initialDate?: string;startInDraft?: boolean}) {
+export function PersonalCalendarSheet({onClose,onSaved,initialDate,startInDraft=false,initialEdit,repeatingWorks=[],onOpenRepeating}: {repeatingWorks?: RepeatingWork[];onOpenRepeating?(id:string,date?:string):void;onClose(): void;onSaved(): void;initialDate?: string;startInDraft?: boolean;initialEdit?: PersonalCalendarEvent}) {
   const styles = useThemeStyles(themedStyles);
   const recordRowStyles = useThemeStyles(recordRowThemes);
  const {client,config,session}=usePlatform(),insets=useSafeAreaInsets();
  const live=useRef(true),sequence=useRef(0),flight=useRef(false),owner=session?.user.id;
  const [month,setMonth]=useState(()=>(initialDate||dateKey(new Date().toISOString())).slice(0,7));
- const external=useExternalCalendar(month);
+ const external=useExternalCalendar(month,0,!initialEdit);
  const [data,setData]=useState<CalendarMonth|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
- const [draft,setDraft]=useState<Draft|null>(()=>startInDraft?newCalendarDraft(initialDate||dateKey(new Date().toISOString())):null),[dirty,setDirty]=useState(false),[picker,setPicker]=useState<Picker|null>(null),[expanded,setExpanded]=useState(false);
+ const [draft,setDraft]=useState<Draft|null>(()=>initialEdit||startInDraft?calendarDraft(initialDate||dateKey(new Date().toISOString()),initialEdit):null),[dirty,setDirty]=useState(false),[picker,setPicker]=useState<Picker|null>(null),[expanded,setExpanded]=useState(false);
  useEffect(()=>{live.current=true;return()=>{live.current=false;sequence.current++;};},[]);
  const request=<T,>(name: Parameters<typeof personalCalendarRequest>[1],body: Record<string,unknown>)=>{
   if(!client||!config||!owner)throw Error('CALENDAR_OWNER_CHANGED');
@@ -43,12 +47,14 @@ export function PersonalCalendarSheet({onClose,onSaved,initialDate,startInDraft=
   catch(e){if(live.current&&seq===sequence.current)setMessage(personalCalendarMessage(e));}
   finally{if(live.current&&seq===sequence.current)setBusy(false);}
  }
- useEffect(()=>{setData(null);void load(month);},[month]);
+ useEffect(()=>{if(!initialEdit){setData(null);void load(month);}},[month,initialEdit]);
  useEffect(()=>{const sub=AppState.addEventListener('change',state=>{if(state==='active'&&!draft&&!flight.current)void load(month);});return()=>sub.remove();},[month,draft]);
- function close(){if(flight.current)return;if(draft&&dirty){Alert.alert('입력을 닫을까요?','저장하지 않은 입력이 있습니다.',[{text:'계속 입력',style:'cancel'},{text:'닫기',style:'destructive',onPress:()=>{setDraft(null);setPicker(null);setDirty(false);}}]);return;}if(draft){setDraft(null);setPicker(null);}else onClose();}
+ function closeDraft(){if(initialEdit){onClose();return;}setDraft(null);setPicker(null);setDirty(false);}
+ function close(){if(flight.current)return;if(draft&&dirty){Alert.alert('입력을 닫을까요?','저장하지 않은 입력이 있습니다.',[{text:'계속 입력',style:'cancel'},{text:'닫기',style:'destructive',onPress:closeDraft}]);return;}if(draft)closeDraft();else onClose();}
  function edit(row?: PersonalCalendarEvent){
   if(busy)return;setMessage('');setDirty(false);setExpanded(false);setPicker(null);
-  setDraft({id:row?.id||Crypto.randomUUID(),requestId:Crypto.randomUUID(),revision:row?.updated_at||null,title:row?.title||'',date:row?dateKey(row.starts_at):initialDate?.startsWith(month)?initialDate:(month===dateKey(new Date().toISOString()).slice(0,7)?dateKey(new Date().toISOString()):month+'-01'),time:row&&!row.all_day?timeKey(row.starts_at):'',endDate:row?.ends_at?(row.all_day?shift(dateKey(row.ends_at),-1):dateKey(row.ends_at)):'',endTime:row?.ends_at&&!row.all_day?timeKey(row.ends_at):'',location:row?.location||'',description:row?.description||''});
+  const today=dateKey(new Date().toISOString());
+  setDraft(calendarDraft(initialDate?.startsWith(month)?initialDate:today.startsWith(month)?today:month+'-01',row));
  }
  function patch(value: Partial<Draft>){setDraft(d=>d?{...d,...value}:d);setDirty(true);}
  async function save(){
@@ -58,7 +64,7 @@ export function PersonalCalendarSheet({onClose,onSaved,initialDate,startInDraft=
   try{
    const allDay=!draft.time;
    await request('save_my_calendar_event',{p_id:draft.id,p_request_id:draft.requestId,p_expected_updated_at:draft.revision,p_title:draft.title,p_starts_at:draft.date+'T'+(draft.time||'00:00')+':00+09:00',p_ends_at:allDay?shift(draft.endDate||draft.date,1)+'T00:00:00+09:00':draft.endTime?(draft.endDate||draft.date)+'T'+draft.endTime+':00+09:00':null,p_all_day:allDay,p_location:draft.location,p_description:draft.description});
-   if(live.current){setDraft(null);setPicker(null);setDirty(false);onSaved();if(month!==draft.date.slice(0,7))setMonth(draft.date.slice(0,7));else await load();}
+   if(live.current){onSaved();closeDraft();if(!initialEdit){if(month!==draft.date.slice(0,7))setMonth(draft.date.slice(0,7));else await load();}}
   }catch(e){if(live.current)setMessage(personalCalendarMessage(e));}
   finally{flight.current=false;if(live.current)setBusy(false);}
  }

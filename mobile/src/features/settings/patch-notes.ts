@@ -10,6 +10,12 @@ export type PatchNoteEntry = {
 export const MOBILE_PATCH_NOTES: PatchNoteEntry[] = [
   {
     date: '2026-11-30',
+    title: '홈에서 일정 바로 수정',
+    summary: '홈 일정 옆의 연필을 누르면 저장된 일정의 제목과 날짜를 바로 수정할 수 있습니다.',
+    items: ['음성으로 일정 하나를 저장하면 저장된 제목과 수정 버튼이 표시됩니다.'],
+  },
+  {
+    date: '2026-11-30',
     title: '다음 주 일정 빠르게 보기',
     summary: '홈에서 다음 주를 누르면 날짜별 일정과 추가 건수를 한눈에 볼 수 있습니다.',
     items: ['날짜를 누르면 그날의 전체 일정이 시간순으로 열립니다.'],

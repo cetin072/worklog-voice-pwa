@@ -6,7 +6,25 @@ import {readFileSync} from 'node:fs';
 register('./helpers/mobile-ts-loader.mjs',import.meta.url);
 const { externalCalendarHook, read } = await import('./helpers/external-calendar-hook.mjs');
 const api=await import('../mobile/src/features/calendar/personal-calendar-api.ts');
+const { readLinkedScheduleRecordId } = await import('../mobile/src/features/calendar/calendar-record-source.ts');
 const config={dataSchema:'worklog',supabaseUrl:'https://synthetic.supabase.co',publishableKey:'synthetic-only'};
+test('the schedule edit shortcut resolves only a current owner’s unambiguous linked record', async () => {
+ const scheduleId = 'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
+ const recordId = 'bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb';
+ const row = { id:scheduleId, created_by_user_id:'owner', metadata:{workRecordId:recordId} };
+ const filters = [];
+ const query = { select(){return this;}, eq(...args){filters.push(args);return this;}, in(...args){filters.push(args);return this;}, single:async()=>({data:row}) };
+ const client = { from(table){assert.equal(table,'schedules');return query;}, auth:{getUser:async()=>({data:{user:{id:'owner'}}})} };
+ assert.equal(await readLinkedScheduleRecordId(client,scheduleId,'owner',()=>true),recordId);
+ assert.deepEqual(filters,[['id',scheduleId],['created_by_user_id','owner'],['status',['confirmed','tentative']]]);
+ row.metadata = {reminderWorkRecordId:recordId};
+ assert.equal(await readLinkedScheduleRecordId(client,scheduleId,'owner',()=>true),recordId);
+ await assert.rejects(readLinkedScheduleRecordId(client,scheduleId,'owner',()=>false),/SOURCE_OWNER_CHANGED/);
+ row.metadata.workRecordId = scheduleId;
+ await assert.rejects(readLinkedScheduleRecordId(client,scheduleId,'owner',()=>true),/SOURCE_UNAVAILABLE/);
+ row.created_by_user_id = 'another-owner';
+ await assert.rejects(readLinkedScheduleRecordId(client,scheduleId,'owner',()=>true),/SOURCE_UNAVAILABLE/);
+});
 function access(){let current=true,actor='owner';const client={auth:{getSession:async()=>({data:{session:{access_token:'pinned-owner-token'}}}),getUser:async token=>{assert.equal(token,'pinned-owner-token');return{data:{user:{id:actor}}};}}};return{value:{client,config,ownerId:'owner',current:()=>current},actor:v=>actor=v,live:v=>current=v};}
 test('shared RPC uses verified pinned token and same id; owner/schema change blocks requests and late results',async()=>{
  const a=access(),calls=[];const transport=async(url,options)=>{calls.push({url,options});return new Response(JSON.stringify({id:'same-id'}),{status:200});};
@@ -37,7 +55,8 @@ test('actual calendar sheet saves a standalone all-day event, retains failed inp
  const externalHook=externalCalendarHook(React,native,()=>externalConnection);
  const exp={},code=ts.transpileModule(readFileSync('mobile/src/features/calendar/personal-calendar-sheet.tsx','utf8'),{compilerOptions:{jsx:ts.JsxEmit.React,module:ts.ModuleKind.CommonJS}}).outputText;
  new Function('React','require','exports',code)(React,m=>mobileUiMock(m,native)??(m==='react'?React:m==='react-native'?native:m.includes('datetimepicker')?{default:'Picker'}:m==='expo-crypto'?{randomUUID:()=> 'stable-request'}:m.includes('safe-area')?{useSafeAreaInsets:()=>({top:0,bottom:0})}:m.includes('use-external-calendar')?externalHook:m.endsWith('calendar-read')?read:m.includes('platform-provider')?{usePlatform:()=>platform}:m.includes('personal-calendar-api')?boundary:m.includes('record-row-styles')?{recordRowStyles:{taskTitle:'memoTitle',taskMeta:'memoMeta',inlineEdit:'memoEdit',inlineEditText:'memoEditText',inlineDelete:'memoDelete',inlineDeleteText:'memoDeleteText'}}:{mobileTheme:{colors:{}}}),exp);
- function render(){cursor=0;const tree=exp.PersonalCalendarSheet({onSaved:()=>saved+=0,onClose:()=>closed++});const effects=pendingEffects;pendingEffects=[];effects.forEach(x=>x());return tree;}
+ let initialEdit;
+ function render(){cursor=0;const tree=exp.PersonalCalendarSheet({initialEdit,onSaved:()=>saved+=0,onClose:()=>closed++});const effects=pendingEffects;pendingEffects=[];effects.forEach(x=>x());return tree;}
  const all=n=>!n||typeof n!=='object'?[]:Array.isArray(n)?n.flatMap(all):[n,...all(n.props?.children)];const text=n=>typeof n==='string'?n:Array.isArray(n)?n.map(text).join(''):n&&typeof n==='object'?text(n.props?.children):'';
  const button=label=>{const n=all(render()).find(n=>n.type==='Pressable'&&text(n)===label);assert.ok(n,'button '+label);return n;};
  const flush=()=>new Promise(r=>setImmediate(r));render();await flush();
@@ -52,6 +71,16 @@ test('actual calendar sheet saves a standalone all-day event, retains failed inp
  externalConnection={info:()=>({expired:false,expiresAt}),status:()=>({generation:1}),readEvents:async()=>({events:[{...row,id:'external:one',source:'external',editable:false,title:'구글 전용 일정'}],limited:false})};
  render();await flush();assert.match(text(render()),/구글 전용 일정/);assert.match(text(render()),/Google · 읽기 전용/);
  assert.equal(all(render()).filter(n=>n.props?.accessibilityLabel==='구글 전용 일정 수정'||n.props?.accessibilityLabel==='구글 전용 일정 삭제').length,0);
+ effects.forEach(x=>x?.cleanup?.());
+ slots=[];effects=[];externalConnection=null;calls=[];initialEdit={...row,editable:true};
+ title=all(render()).find(n=>n.type==='TextInput'&&n.props.accessibilityLabel==='제목');
+ assert.equal(title.props.value,'ERP title');
+ title.props.onChangeText('Corrected directly from Home');
+ button('일정 저장').props.onPress();await flush();
+ assert.equal(closed,1);
+ assert.deepEqual(calls.map(x=>x.name),['save_my_calendar_event']);
+ assert.equal(calls[0].body.p_id,'existing');
+ assert.equal(calls[0].body.p_expected_updated_at,'revision');
  effects.forEach(x=>x?.cleanup?.());
 });
 
