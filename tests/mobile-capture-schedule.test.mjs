@@ -108,7 +108,7 @@ test('relative day uses chat date, never capture date or message clock', () => {
   assert.equal(value.kind,'schedule');assert.equal(value.date,'2026-11-03');assert.equal(value.time,'15:00');
   assert.equal(captureScheduleInput('오후 11:30\n내일 오후 3시 회의',now).kind,'review');
 });
-test('chat capture ignores attachment expiry, keeps pickup context and asks about an unmarked 11 o’clock', () => {
+test('chat capture ignores attachment expiry and defaults an agreed pickup to the working-hours interpretation', () => {
   const chat = [
     '예시상담실 대표', '회사소개서_261125.pdf', '유효기간 ~2026. 12. 10.', '용량 194.98 KB',
     '2026년 11월 30일 월요일 ›', '안녕하세요', '김치 가져다 드리려고 하는데', '어디로 가져다드리면 될까요?',
@@ -116,13 +116,15 @@ test('chat capture ignores attachment expiry, keeps pickup context and asks abou
     '예시상담실 대표에게 답장', '내일 11시쯤 제가 찾으러 가겠습니다~', '넵 내일뵙겠습니다', '오후 7:24', '메시지 입력',
   ].join('\n');
   const before = '2026-12-01T08:00:00+09:00';
-  const review = captureScheduleInput(chat, before);
-  assert.equal(review.kind, 'review');
-  assert.equal(review.title, '김치 전달 약속');
-  assert.deepEqual(review.reviewHint, { date: '2026-12-01', time: '' });
-  assert.match(review.description, /내일 11시쯤 제가 찾으러/);
-  assert.doesNotMatch(review.followUp, /유효기간|12\. 10/);
-  assert.equal(review.startsAt, undefined);
+  const pickup = captureScheduleInput(chat, before);
+  assert.equal(pickup.kind, 'schedule');
+  assert.equal(pickup.title, '김치 전달 약속');
+  assert.equal(pickup.startsAt, '2026-12-01T11:00:00+09:00');
+  assert.match(pickup.description, /내일 11시쯤 제가 찾으러/);
+  assert.doesNotMatch(pickup.followUp, /유효기간|12\. 10/);
+  const outside = captureScheduleInput(chat.replaceAll('11시쯤', '8시쯤'), before);
+  assert.equal(outside.kind, 'review');
+  assert.deepEqual(outside.reviewHint, { date: '2026-12-01', time: '' });
 
   const explicit = chat.replaceAll('내일 11시', '내일 오전 11시');
   assert.equal(captureScheduleInput(explicit, before).startsAt, '2026-12-01T11:00:00+09:00');
@@ -135,6 +137,18 @@ test('chat capture ignores attachment expiry, keeps pickup context and asks abou
   ]) assert.equal(captureScheduleInput(unsafe, before).kind, 'review');
   assert.equal(captureScheduleInput(explicit, '2026-12-01T12:00:00+09:00').reason, 'past_event');
   assert.throws(() => captureScheduleInput('file.pdf\n유효기간\n~2026. 12. 10.\n용량 194 KB', before), /CAPTURE_NO_TEXT/);
+});
+test('dated chat fills only a missing meridiem and does not move explicit or past appointments', () => {
+  const chat = clock => `2026년 11월 2일 월요일\n오후 7:15\n내일 ${clock} 고객 방문`;
+  for (const [clock, time] of [
+    ['9시','09:00'], ['11시쯤','11:00'], ['12시','12:00'], ['세 시 반','15:30'],
+    ['6시','18:00'], ['오전 8시','08:00'], ['오후 7시','19:00'],
+  ]) assert.equal(captureScheduleInput(chat(clock), now).time, time, clock);
+  for (const clock of ['8시','6시 1분','오전 11시 또는 3시','3시 또는 4시','3시 900분']) {
+    assert.equal(captureScheduleInput(chat(clock), now).kind, 'review', clock);
+  }
+  assert.equal(captureScheduleInput(chat('11시'), '2026-11-03T12:00:00+09:00').reason, 'past_event');
+  assert.equal(captureScheduleInput('2026년 11월 3일 3시 고객 방문', now).kind, 'review');
 });
 test('labeled announcement uses the event time, with check-in and venue as details',()=>{
  const announcement='2026 지역 상생 포럼\n참가 신청이 접수되었습니다.\n■ 행사 일시:\n2026년 11월 16일(월) 14:00\n■ 등록 시간: 13:30부터\n■ 행사 장소: 시민회관 301호\n■ 주소: 중앙대로 100\n양식이 의심스러운가요? 보고서';
