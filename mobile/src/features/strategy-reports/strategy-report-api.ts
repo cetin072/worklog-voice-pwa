@@ -4,12 +4,16 @@ const projectUrl = 'https://jgsxpdflgkqroecfjzxq.supabase.co';
 const endpoint = 'https://taejang.co.kr/api/strategy-reports';
 const monthPattern = /^20\d{2}-(0[1-9]|1[0-2])$/;
 
+const slots = ['morning', 'midday', 'evening'] as const;
+
+export const strategyReportSlotLabel = { morning: '오전', midday: '점심', evening: '오후' } as const;
+
 export type StrategyReport = {
   id: string;
   title: string;
   content: string;
   date: string;
-  slot: 'morning' | 'evening';
+  slot: (typeof slots)[number];
 };
 
 export class StrategyReportDenied extends Error {}
@@ -24,7 +28,7 @@ function isReport(value: unknown, month: string): value is StrategyReport {
   return typeof row.id === 'string' && /^[\da-f-]{36}$/i.test(row.id)
     && typeof row.title === 'string' && typeof row.content === 'string'
     && typeof row.date === 'string' && row.date.startsWith(month + '-') && /^20\d{2}-\d{2}-\d{2}$/.test(row.date)
-    && (row.slot === 'morning' || row.slot === 'evening');
+    && row.slot !== undefined && slots.includes(row.slot);
 }
 
 export async function loadStrategyReportMonth(
@@ -48,18 +52,18 @@ export async function loadStrategyReportMonth(
       redirect: 'error',
       cache: 'no-store',
       signal: controller.signal,
-      headers: { accept: 'application/json', authorization: 'Bearer ' + token },
+      headers: { accept: 'application/json', authorization: 'Bearer ' + token, 'x-strategy-report-slots': '3' },
     });
     if (!current() || response.status === 401 || response.status === 403) throw new StrategyReportDenied();
     if (!response.ok || response.redirected) throw Error('STRATEGY_UNAVAILABLE');
     const data = await response.json();
     if (!current()) throw new StrategyReportDenied();
     if (data?.personalAccess !== true) throw new StrategyReportDenied();
-    if (data?.month !== month || !Array.isArray(data.reports) || data.reports.length > 70
+    if (data?.month !== month || !Array.isArray(data.reports) || data.reports.length > 93
       || !data.reports.every((row: unknown) => isReport(row, month))) throw Error('STRATEGY_INVALID_RESPONSE');
     const reports: StrategyReport[] = data.reports.map(({ id, title, content, date, slot }: StrategyReport) =>
       ({ id, title, content, date, slot }));
-    reports.sort((a, b) => b.date.localeCompare(a.date) || Number(b.slot === 'evening') - Number(a.slot === 'evening'));
+    reports.sort((a, b) => b.date.localeCompare(a.date) || slots.indexOf(b.slot) - slots.indexOf(a.slot));
     return { reports, limited: data.limited === true };
   } finally {
     clearTimeout(timer);
