@@ -46,8 +46,8 @@ export function planSubscriptionReminders(subs: readonly Subscription[], todayKe
       push({
         identifier: `${SUBSCRIPTION_REMINDER_ID_PREFIX}payment.${sub.id}.${date}`,
         triggerAt: triggerAtFor(date),
-        title: '내일 결제 예정',
-        body: `${sub.name} ${formatSubscriptionAmount(sub)} · ${date.slice(5).replace('-', '/')}`,
+        title: `${date.slice(5).replace('-', '/')} 정기지출 · ${sub.variableAmount ? '예상 ' : ''}${formatSubscriptionAmount(sub)}`,
+        body: `내일은 ${sub.name}의 정기지출일입니다.`,
         subscriptionId: sub.id,
         kind: 'payment',
         date,

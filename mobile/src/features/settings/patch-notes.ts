@@ -10,6 +10,12 @@ export type PatchNoteEntry = {
 export const MOBILE_PATCH_NOTES: PatchNoteEntry[] = [
   {
     date: '2026-12-01',
+    title: '정기지출 전날 알림',
+    summary: '결제 전날 오전 9시에 어떤 서비스의 정기지출일인지 알려드립니다.',
+    items: ['알림 제목에서 결제일과 금액을 확인할 수 있습니다. 변동 금액은 예상으로 표시합니다.'],
+  },
+  {
+    date: '2026-12-01',
     title: '주간 일정에서 앞뒤 주 이동',
     summary: '주간 일정 화면에서 이전 주와 다음 주를 눌러 다른 주의 일정을 볼 수 있습니다.',
     items: ['홈의 다음 주 버튼에 열리는 주의 날짜 범위가 표시됩니다.'],

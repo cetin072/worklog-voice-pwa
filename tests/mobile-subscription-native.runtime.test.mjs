@@ -8,6 +8,18 @@ register('./helpers/mobile-ts-loader.mjs',import.meta.url,{data:{mocks:{'react-n
 const n=await import(url(notifications)),r=await import('../mobile/src/features/subscriptions/subscription-reminders.ts');
 const sub={id:'s',name:'합성 보험',amountKrw:100000,cycle:'monthly',scope:'personal',billingAnchorDate:'2026-11-15',cancelDeadline:null,lastUsedDate:null,createdAt:null,sourceText:null};
 const now=Date.parse('2026-11-09T00:00:00+09:00'),other={identifier:'schedule.other',content:{data:{owner:'schedule'}}};
+test('매월 1일 달러 지출은 연말에도 전날 오전 9시로 예약하고 서비스명을 표시한다', async () => {
+  n.seed([]);
+  const expense = { ...sub, name: '테스트 클라우드', amountKrw: undefined, amountUsdCents: 1512,
+    variableAmount: true, billingAnchorDate: '2026-12-01' };
+  const paid = [{ subscription_id: expense.id, due_date: '2026-12-01' }];
+  await r.syncSubscriptionReminders([expense], '2026-12-01', Date.parse('2026-12-01T22:18:00+09:00'), paid);
+  const [first] = await n.getAllScheduledNotificationsAsync();
+  assert.equal(first.content.data.date, '2027-01-01');
+  assert.equal(first.trigger.date.getTime(), Date.parse('2026-12-31T09:00:00+09:00'));
+  assert.equal(first.content.title, '01/01 정기지출 · 예상 $15.12');
+  assert.equal(first.content.body, '내일은 테스트 클라우드의 정기지출일입니다.');
+});
 test('납부 확인한 회차 알림 제거, 다음 회차 및 다른 알림 보존',async()=>{
  n.seed([other]);await r.syncSubscriptionReminders([sub],'2026-11-09',now,[{subscription_id:'s',due_date:'2026-11-15'}]);
  const rows=await n.getAllScheduledNotificationsAsync();assert.equal(rows.length,3);assert.ok(rows.includes(other));assert.equal(rows.some(r=>r.identifier.includes('2026-11-15')),false);

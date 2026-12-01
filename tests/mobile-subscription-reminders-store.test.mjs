@@ -16,7 +16,8 @@ test('알림은 결제일/해지기한 하루 전 오전 9시(서울)에 걸린�
   const p = plan.planSubscriptionReminders([sub({ cancelDeadline: '2026-11-20' })], '2026-11-09', NOW);
   const pay = p.find((r) => r.kind === 'payment' && r.date === '2026-11-15');
   assert.equal(pay.triggerAt, '2026-11-14T09:00:00+09:00');
-  assert.match(pay.body, /클라우드 12,000원/);
+  assert.equal(pay.body, '내일은 클라우드의 정기지출일입니다.');
+  assert.equal(pay.title, '11/15 정기지출 · 12,000원');
   const deadline = p.find((r) => r.kind === 'cancel-deadline');
   assert.equal(deadline.triggerAt, '2026-11-19T09:00:00+09:00');
 });
