@@ -26,7 +26,7 @@ export function createSupabaseDataCoreRestClient({ supabaseUrl, publishableKey, 
   if (typeof fetchImpl !== "function") throw clientError("SUPABASE_DATA_CORE_FETCH_REQUIRED", "fetch 구현이 필요합니다.");
 
   return Object.freeze({
-    async rpc(functionName, body = {}) {
+    async rpc(functionName, body = {}, { signal } = {}) {
       const safeFunction = String(functionName || "");
       if (!/^[a-z_][a-z0-9_]{0,79}$/.test(safeFunction) || !body || typeof body !== "object" || Array.isArray(body)) {
         throw clientError("SUPABASE_DATA_CORE_RPC_INVALID", "Data Core RPC 이름 또는 body가 올바르지 않습니다.");
@@ -37,6 +37,7 @@ export function createSupabaseDataCoreRestClient({ supabaseUrl, publishableKey, 
           method: "POST",
           headers: { ...profile, apikey: key, authorization: `Bearer ${token}`, "content-type": "application/json" },
           body: JSON.stringify(body),
+          ...(signal ? { signal } : {}),
         });
       } catch (causeValue) {
         throw clientError(
