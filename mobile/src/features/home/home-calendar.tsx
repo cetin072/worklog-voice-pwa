@@ -31,6 +31,8 @@ export function HomeCalendar({ repeatingWorks = [], repeatingLoading = false, re
   const { events: combined, integrated, loaded, limited, personalOnly, busy, error, external, reloadLocal } = calendar;
   const nextWeekDays = nextCalendarWeek(today);
   const nextWeekMonths = calendarMonths(nextWeekDays);
+  const nextWeekStart = nextWeekDays[0], nextWeekEnd = nextWeekDays[6];
+  const shortDate = (day: string) => `${Number(day.slice(5, 7))}/${Number(day.slice(8))}`;
   const reuseCalendar = nextWeekMonths.every(month => months.includes(month));
   useEffect(() => { setSelected(today); setOpened(null); }, [today, todayRevision]);
   useEffect(() => {
@@ -87,10 +89,12 @@ export function HomeCalendar({ repeatingWorks = [], repeatingLoading = false, re
         })}
       </View>)}
       {expanded && integrated ? <View style={styles.monthFooter}>{action('내 캘린더 열기', () => onOpenCalendar(selected))}</View> : null}
-      {nextWeekDays[6] <= '2099-12-31' ? <View style={styles.weekFooter}>
-        <Pressable accessibilityRole="button" accessibilityLabel="다음 주" accessibilityHint="다음 주 7일 일정 열기"
+      {nextWeekEnd <= '2099-12-31' ? <View style={styles.weekFooter}>
+        <Pressable accessibilityRole="button" accessibilityLabel="다음 주"
+          accessibilityHint={`${shortDate(nextWeekStart)}부터 ${shortDate(nextWeekEnd)}까지 일정 열기`}
           onPress={() => setNextWeekOpen(true)} style={styles.nextWeek}>
           <Text style={[styles.link, { color: palette.accent }]}>다음 주</Text>
+          <Text style={[styles.muted, { color: palette.muted }]}>{shortDate(nextWeekStart)} ~ {shortDate(nextWeekEnd)}</Text>
           <LineIcon name="next" color={palette.accent} size={16} />
         </Pressable>
       </View> : null}
@@ -182,7 +186,7 @@ const styles = StyleSheet.create({
   dot: { width: 4, height: 4, borderRadius: 2 },
   monthFooter: { alignItems: 'flex-end' },
   weekFooter: { alignItems: 'flex-end' },
-  nextWeek: { minHeight: homeControl, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 6 },
+  nextWeek: { minHeight: homeControl, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', gap: 6, paddingHorizontal: 6 },
   agenda: { gap: 3 },
   timeline: { borderRadius: 12, overflow: 'hidden' },
   eventRow: { flexDirection: 'row', alignItems: 'stretch' },

@@ -22,6 +22,7 @@ async function mountAgenda(t, props, request, getConnection) {
  const text = node => typeof node === 'string' ? node : node.children.map(text).join('');
  return {
   screen, act,
+  nextWeekButton: () => renderer.root.findByProps({ accessibilityRole: 'button', accessibilityLabel: '다음 주' }),
   modalCount: () => renderer.root.findAllByType('Modal').length,
   scrolls: () => screen().findAllByType('ScrollView'),
   rows: () => screen().findAllByType('Pressable').filter(node => /요일,/.test(node.props.accessibilityLabel ?? '')),
@@ -93,4 +94,18 @@ test('next week across years loads its months only on opening and distinguishes 
  assert.doesNotMatch(h.content(), /일정 없음/);
  await h.press('다시 불러오기');
  assert.match(h.content(h.scrolls()[1]), /일정 없음/);
+});
+
+test('the home button shows the next week range and each Thursday keeps its own schedule', async t => {
+ const thisThursday = event('이번 주 방문', '2026-12-03T14:00:00+09:00');
+ const nextThursday = event('다음 주 방문', '2026-12-10T15:00:00+09:00');
+ const h = await mountAgenda(t, { today: '2026-12-01' }, async (_, _name, args) => ({
+  events: args.p_month === '2026-12-01' ? [thisThursday, nextThursday] : [], limited: false,
+ }));
+ await h.press('2026-12-03 일정 있음');
+ assert.match(h.content(h.nextWeekButton()), /12\/6 ~ 12\/12/);
+ await h.press('다음 주');
+ assert.doesNotMatch(h.content(), /이번 주 방문/);
+ await h.press('12월 10일 목요일, 15:00 다음 주 방문');
+ assert.match(h.content(h.scrolls()[1]), /15:00\n다음 주 방문/);
 });

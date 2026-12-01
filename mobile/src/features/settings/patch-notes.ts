@@ -10,6 +10,12 @@ export type PatchNoteEntry = {
 export const MOBILE_PATCH_NOTES: PatchNoteEntry[] = [
   {
     date: '2026-12-01',
+    title: '다음 주 일정의 날짜 범위 표시',
+    summary: '홈의 다음 주 버튼에 시작일과 종료일을 표시해 이번 주와 구분할 수 있습니다.',
+    items: [],
+  },
+  {
+    date: '2026-12-01',
     title: '음성 일정 이름 인식 보완',
     summary: '기기 내 음성 인식에서 내 기록의 표현과 조회 권한이 있는 태장 직원 이름을 참고합니다.',
     items: ['저장 직후 비슷한 이름 후보가 하나로 좁혀지면 수정 화면에서 확인할 수 있습니다.'],
