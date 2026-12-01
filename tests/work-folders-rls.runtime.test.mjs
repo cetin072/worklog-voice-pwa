@@ -5,6 +5,66 @@ import { PGlite } from '@electric-sql/pglite';
 const id = n => `00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
 const A=id(1), B=id(2), WA=id(3), WB=id(4), T=id(5), N=id(6), D=id(7), OTHER=id(8), S=id(9), R=id(10), F=id(11), CHILD=id(12), FOREIGN=id(13);
 const sql = path => fs.readFileSync(path,'utf8').replaceAll('public.', 'worklog.').replaceAll('\nas $\n', () => '\nas $$\n').replaceAll('\n$;', () => '\n$$;');
+
+test('a ChatGPT task can be completed and restored by the personal workspace owner', async () => {
+ const db = new PGlite();
+ const oldTask = id(201), newTask = id(202), importedNote = id(203), assignedElsewhere = id(204), teamTask = id(205), team = id(206);
+ try {
+  await db.exec(`create role anon; create role authenticated; create role service_role;
+   create schema auth; create schema worklog; create schema worklog_private;
+   create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+   create table auth.users(id uuid primary key); insert into auth.users values('${A}'),('${B}');
+   grant usage on schema auth,worklog to authenticated,anon,service_role;`);
+  await db.exec(sql('supabase/schemas/01_data_core_v1.sql'));
+  const journal = sql('supabase/migrations/20260919083000_stage3_action_journal_contract.sql');
+  await db.exec(journal.slice(journal.indexOf('create or replace function'), journal.indexOf('create index')));
+  await db.exec(sql('supabase/migrations/20260916003054_briefing_status_fast_path.sql'));
+  await db.exec(`create table worklog.repeating_work(work_record_id uuid primary key);
+   grant select on worklog.repeating_work to authenticated;
+   insert into worklog.workspaces(id,name,owner_user_id,created_by_user_id,kind) values
+     ('${WA}','A','${A}','${A}','personal'),('${WB}','B','${B}','${B}','personal'),('${team}','Team','${A}','${A}','team');
+   insert into worklog.workspace_members(workspace_id,user_id,role) values
+     ('${WA}','${A}','owner'),('${WA}','${B}','member'),('${WB}','${B}','owner'),('${team}','${A}','owner');
+   insert into worklog.work_records(id,workspace_id,title,journal_date,action_kind,metadata,assigned_user_id) values
+     ('${oldTask}','${WA}','ChatGPT follow-up','2026-12-01','task','{"source":"chatgpt"}',null),
+     ('${importedNote}','${WA}','Legacy note','2026-12-01','note','{}',null),
+     ('${assignedElsewhere}','${WA}','Other assignee','2026-12-01','task','{"source":"chatgpt"}','${B}'),
+     ('${teamTask}','${team}','Team follow-up','2026-12-01','task','{"source":"chatgpt"}',null);`);
+  await db.exec(sql('supabase/migrations/20261117112533_personal_work_folders.sql'));
+  await db.exec(sql('supabase/migrations/20261117162554_work_overview.sql'));
+  const login = user => db.exec(`reset role; set role authenticated; select set_config('request.jwt.claim.sub','${user}',false)`);
+  const changeStatus = (recordId, status) => db.query('select * from worklog.update_my_work_record_status($1,$2)', [recordId,status]);
+  const overview = async section => (await db.query('select worklog.get_my_work_overview(true,null,$1,0) value',[section])).rows[0].value;
+  await login(A);
+  assert.ok((await overview('tasks')).records.some(row => row.id === oldTask));
+  assert.deepEqual((await changeStatus(oldTask,'completed')).rows, [], 'report the production failure before the migration');
+
+  await db.exec('reset role');
+  await db.exec(sql('supabase/migrations/20261201083000_worklog_chatgpt_task_creator.sql'));
+  await db.query(`insert into worklog.work_records(id,workspace_id,title,journal_date,action_kind,metadata)
+    values ($1,$2,'New ChatGPT follow-up','2026-12-01','task','{"source":"chatgpt"}')`, [newTask,WA]);
+  const creators = new Map((await db.query('select id,created_by_user_id from worklog.work_records')).rows.map(row => [row.id,row.created_by_user_id]));
+  assert.equal(creators.get(oldTask), A);
+  assert.equal(creators.get(newTask), A);
+  for (const unaffected of [importedNote,assignedElsewhere,teamTask]) assert.equal(creators.get(unaffected),null);
+
+  await login(B);
+  assert.deepEqual((await changeStatus(oldTask,'completed')).rows, []);
+  assert.deepEqual((await db.query("update worklog.work_records set status='completed' where id=$1 returning id",[oldTask])).rows, []);
+  await assert.rejects(db.query(`insert into worklog.work_records(workspace_id,title,journal_date,action_kind,metadata)
+    values ($1,'Cross-account attempt','2026-12-01','task','{"source":"chatgpt"}')`,[WA]),/row-level security/);
+  await login(A);
+  for (const recordId of [oldTask,newTask]) {
+   assert.deepEqual((await changeStatus(recordId,'completed')).rows,[{record_id:recordId,status_value:'completed'}]);
+   assert.ok(!(await overview('tasks')).records.some(row=>row.id===recordId));
+   assert.ok((await overview('completed')).records.some(row=>row.id===recordId && row.completed_at));
+   await changeStatus(recordId,'in_progress');
+   assert.ok((await overview('tasks')).records.some(row=>row.id===recordId));
+   assert.ok(!(await overview('completed')).records.some(row=>row.id===recordId));
+  }
+ } finally { await db.close(); }
+});
+
 test('personal folders SQL: nesting, move, RLS, canonical completion/Undo, persistence, due/Schedule independence', async () => {
  const db = new PGlite();
  try {

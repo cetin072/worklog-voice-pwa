@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire, register } from 'node:module';
 register('./helpers/mobile-ts-loader.mjs', import.meta.url);
 const { createSerialTaskQueue } = await import('../mobile/src/platform/serial-task-queue.ts');
+const { updateWorklogStatus } = await import('../mobile/src/platform/worklog-api.ts');
 const { createQuickVoiceSaveAttempt } = await import('../mobile/src/features/voice/quick-voice-flow.ts');
 const ts = createRequire(new URL('../mobile/package.json', import.meta.url))('typescript');
 const home = ts.createSourceFile('home.tsx', readFileSync('mobile/app/index.tsx', 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -100,10 +101,53 @@ test('native reminder cleanup failure after a fresh list is separate from list r
   await h.quickRefresh(); assert.equal(h.state.briefing.title, 'fresh'); assert.equal(h.state.error, '');
 });
 
+test('confirmed completion invalidates the Work list even while an older Home read is pending', async () => {
+  const h = harness();
+  let release;
+  h.scope.loadHomeBriefing = () => new Promise(resolve => { release = resolve; });
+  const olderRead = h.refreshBriefing();
+  await new Promise(resolve => setImmediate(resolve));
+  const removed = [];
+  const scope = Object.assign(h.scope, {
+    reminderSessionEpoch: { capture: () => () => true }, removeVisibleRecord: id => removed.push(id),
+    taskBusyId: null, taskStatusInFlight: { current: false }, recordMutationInFlight: { current: false },
+    getFreshAccessToken: async () => 'fresh', updateWorklogStatus: async () => {},
+    setTaskBusyId: value => { scope.taskBusyId = value; },
+    setUndoTask() {}, clearMessage() {}, showMessage() {}, refreshBriefing: h.refreshBriefing,
+  });
+  const complete = compile(`${declaration(home, 'completeTaskInline')}\n${declaration(home, 'refreshAfterTaskStatus')}\nreturn completeTaskInline;`, scope);
+  assert.equal(await complete({ pageId: 'saved', status: '진행중' }), true);
+  assert.equal(h.state.calendarRevision, 2);
+  assert.equal(scope.taskBusyId, null);
+  assert.deepEqual(removed, ['saved']);
+  h.scope.loadHomeBriefing = async () => ({ title: 'fresh result', schedules: {} });
+  release({ title: 'stale open task', schedules: {} });
+  assert.equal(await olderRead, false);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.state.briefing.title, 'fresh result');
+});
+
+test('status mutation requires the matching server receipt and supplies an abort signal', async t => {
+  const recordId = 'task-1';
+  const reply = t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    assert.ok(init.signal instanceof AbortSignal);
+    assert.deepEqual(JSON.parse(init.body), { recordId, status: '완료' });
+    return Response.json({ ok: true, recordId, status: '완료' });
+  });
+  await updateWorklogStatus('synthetic-token', recordId, '완료');
+  for (const receipt of [{}, { ok: true, recordId: 'other', status: '완료' }, { ok: true, recordId, status: '진행중' }]) {
+    reply.mock.mockImplementationOnce(async () => Response.json(receipt));
+    await assert.rejects(updateWorklogStatus('synthetic-token', recordId, '완료'), /서버 저장 결과를 확인하지 못/);
+  }
+  reply.mock.mockImplementationOnce(async () => Response.json({ error: '변경할 업무를 찾지 못했거나 권한이 없습니다.' }, { status: 404 }));
+  await assert.rejects(updateWorklogStatus('synthetic-token', recordId, '완료'), /권한이 없습니다/);
+});
+
 test('completion and undo keep their confirmed server result when list retrieval fails; only reads are retried', async () => {
   const h = harness(); const mutations = []; const messages = [];
   const scope = { measureStartup,
-    session: {}, client: {}, taskBusyId: null, taskStatusInFlight: { current: false }, recordMutationInFlight: { current: false }, undoTask: null, refreshBriefing: h.refreshBriefing,
+    reminderSessionEpoch: { capture: () => () => true }, removeVisibleRecord() {},
+    session: {}, client: {}, taskBusyId: null, taskStatusInFlight: { current: false }, recordMutationInFlight: { current: false }, undoTask: null, refreshAfterTaskStatus() { void h.refreshBriefing(); },
     getFreshAccessToken: async () => 'synthetic', clearMessage() {},
     setTaskBusyId: value => { scope.taskBusyId = value; },
     setUndoTask: value => { scope.undoTask = value; },
@@ -113,12 +157,13 @@ test('completion and undo keep their confirmed server result when list retrieval
   const api = compile(`${declaration(home, 'completeTaskInline')}\n${declaration(home, 'undoCompletedTask')}\nreturn { completeTaskInline, undoCompletedTask };`, scope);
   await api.completeTaskInline({ pageId: 'saved', title: '합성 업무', status: '대기' });
   assert.equal(scope.undoTask.status, '대기'); assert.equal(scope.taskBusyId, null);
-  assert.equal(h.state.error, 'synthetic offline');
-  await h.refreshBriefing(); assert.equal(mutations.length, 1);
+  await h.refreshBriefing();
+  assert.equal(h.state.error, 'synthetic offline'); assert.equal(mutations.length, 1);
   await api.undoCompletedTask();
   assert.deepEqual(mutations, [{ id: 'saved', status: '완료' }, { id: 'saved', status: '대기' }]);
   assert.equal(scope.undoTask, null); assert.equal(scope.taskBusyId, null);
-  assert.equal(messages.at(-1).tone, 'info'); assert.match(messages.at(-1).text, /목록만 새로고침/); assert.equal(h.state.error, 'synthetic offline');
+  await h.refreshBriefing();
+  assert.equal(messages.at(-1).tone, 'success'); assert.equal(h.state.error, 'synthetic offline');
 });
 
 
@@ -127,11 +172,12 @@ test('two rapid taps on the same task create only one completed-status write', a
   const barrier = new Promise(resolve => { release = resolve; });
   const calls = [];
   const scope = { measureStartup,
+    reminderSessionEpoch: { capture: () => () => true }, removeVisibleRecord() {},
     session: {}, client: {}, taskBusyId: null, taskStatusInFlight: { current: false }, recordMutationInFlight: { current: false }, undoTask: null,
     getFreshAccessToken: async () => 'fresh',
     updateWorklogStatus: async (_token, id, status) => { calls.push({ id, status }); await barrier; },
     setTaskBusyId() {}, setUndoTask(value) { scope.undoTask = value; }, clearMessage() {},
-    refreshBriefing: async () => true, showMessage() {}, messageOf: e => e.message,
+    refreshAfterTaskStatus() {}, showMessage() {}, messageOf: e => e.message,
   };
   const complete = compile(`${declaration(home, 'completeTaskInline')}\nreturn completeTaskInline;`, scope);
   const task = { pageId: 'task-1', title: '합성 업무', status: '대기' };
@@ -151,11 +197,12 @@ test('rapid Undo taps write one restoration and failed writes release the lock f
   const calls = [];
   const target = { pageId: 'task-2', title: '합성 업무', status: '진행중', previousAttentionAt: null };
   const scope = { measureStartup,
+    reminderSessionEpoch: { capture: () => () => true }, removeVisibleRecord() {},
     session: {}, client: {}, taskBusyId: null, taskStatusInFlight: { current: false }, recordMutationInFlight: { current: false }, undoTask: target,
     getFreshAccessToken: async () => 'fresh',
     updateWorklogStatus: async (_token, id, status) => { calls.push({ id, status }); await barrier; },
     setTaskBusyId() {}, setUndoTask(value) { scope.undoTask = value; }, clearMessage() {},
-    refreshBriefing: async () => true, showMessage() {}, messageOf: e => e.message,
+    refreshAfterTaskStatus() {}, showMessage() {}, messageOf: e => e.message,
   };
   const undo = compile(`${declaration(home, 'undoCompletedTask')}\nreturn undoCompletedTask;`, scope);
   const first = undo(), second = undo();

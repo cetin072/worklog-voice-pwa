@@ -385,16 +385,22 @@ export async function updateWorklogTitle(accessToken: string, recordId: string, 
 }
 
 export async function updateWorklogStatus(accessToken: string, recordId: string, status: '완료' | '진행중' | '대기' | '확인필요') {
-  const response = await fetch(`${getApiBaseUrl()}/api/briefing-v2`, {
-    method: 'POST',
-    headers: {
-      accept: 'application/json',
-      'content-type': 'application/json',
-      authorization: `Bearer ${accessToken}`,
-    },
-    body: JSON.stringify({ recordId, status }),
+  return withRequestDeadline(async signal => {
+    const response = await fetch(`${getApiBaseUrl()}/api/briefing-v2`, {
+      method: 'POST',
+      signal,
+      headers: {
+        accept: 'application/json',
+        'content-type': 'application/json',
+        authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({ recordId, status }),
+    });
+    const receipt = await readJson(response);
+    if (receipt?.ok !== true || receipt.recordId !== recordId || receipt.status !== status) {
+      throw new Error('서버 저장 결과를 확인하지 못했습니다. 새로고침으로 업무 상태를 확인해주세요.');
+    }
   });
-  return readJson(response);
 }
 
 export type WorklogDeleteResult = Readonly<{

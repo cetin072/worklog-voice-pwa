@@ -59,7 +59,7 @@ function harness() {
     setEditBusy(){},setEditReady(){},setEditStatus(){},setEditStatusTone(){},
     setEditTaskId(v){scope.editTaskId=v;},setSavedReminder(){},
     updateVisibleTaskTitle(id,title){history.updated.push([id,title]);},
-    removeVisibleRecordForConversion(id){history.removed.push(id);},
+    removeVisibleRecord(id){history.removed.push(id);},
     setSelectedTask(){},setNoteBusyId(){},setTaskBusyId(){},
     showMessage(text,tone){history.messages.push({text,tone});},
     clearMessage(){},refreshBriefing:async()=>{history.refreshes++;return true;},
