@@ -604,6 +604,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
     reminderSyncEpoch.invalidate();
     briefingRefreshEpoch.current += 1;
     briefingRefreshQueue.current.reset();
+    setUndoTask(null);
     if (!session) { quickVoiceNavigation.current = false; setBriefing(null); setJournal(null); setJournalDate(seoulTodayKey()); setScreen('home'); return; }
     if (androidTouchSmoke) void refreshBriefing();
     return () => { briefingRefreshEpoch.current += 1; briefingRefreshQueue.current.reset(); };
@@ -710,12 +711,12 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
   async function refreshBriefing() {
     if (!session || !client) return false;
     const epoch = briefingRefreshEpoch.current;
+    setHomeCalendarRevision(value => value + 1);
     return briefingRefreshQueue.current.run(async () => {
       if (epoch !== briefingRefreshEpoch.current) return false;
       editDetailsCache.current = new Map();
       setBriefingBusy(true);
       setBriefingError('');
-      setHomeCalendarRevision(value => value + 1);
       try {
         const accessToken = await freshHomeAccessToken(client);
         const next = await measureStartup('briefing', () => loadHomeBriefing(accessToken));
@@ -850,7 +851,14 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
   }
 
   async function changeTaskStatus(status: '완료' | '진행중' | '대기' | '확인필요') {
-    if (!session || !client || !selectedTask?.task.pageId || busy) return;
+    if (!session || !client || !selectedTask?.task.pageId || busy || taskStatusInFlight.current) return;
+    if (status === '완료') {
+      if (await completeTaskInline(selectedTask.task)) {
+        setSelectedTask(null);
+        setScreen('home');
+      }
+      return;
+    }
     await run(async () => {
       const accessToken = await getFreshAccessToken(client);
       await updateWorklogStatus(accessToken, selectedTask.task.pageId!, status);
@@ -860,20 +868,35 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
     });
   }
 
-  async function completeTaskInline(task: BriefingTask) {
-    if (!session || !client || !task.pageId || taskBusyId || taskStatusInFlight.current || recordMutationInFlight.current) return;
+  function refreshAfterTaskStatus() {
+    // A briefing read started before the write may still contain the old status.
+    briefingRefreshEpoch.current += 1;
+    void refreshBriefing();
+  }
+
+  async function completeTaskInline(task: BriefingTask, onError?: (message: string) => void) {
+    if (!session || !client || !task.pageId || taskBusyId || taskStatusInFlight.current || recordMutationInFlight.current) return false;
+    const currentAccount = reminderSessionEpoch.capture();
     taskStatusInFlight.current = true;
     const previousStatus: WorkStatus = task.status === '대기' || task.status === '확인필요' || task.status === '진행중' ? task.status : '진행중';
     setTaskBusyId(task.pageId);
     clearMessage();
     try {
       const accessToken = await getFreshAccessToken(client);
+      if (!currentAccount()) return false;
       await updateWorklogStatus(accessToken, task.pageId, '완료');
+      if (!currentAccount()) return false;
+      removeVisibleRecord(task.pageId);
       setUndoTask({ pageId: task.pageId, status: previousStatus, title: task.title || '업무', previousAttentionAt: task.nextAttentionAt || null });
-      // The server mutation is confirmed even if the separate list read fails.
-      if (!await refreshBriefing()) showMessage(`${task.title || '업무'} 완료 처리는 저장됐습니다. 목록만 새로고침해주세요.`, 'info');
+      refreshAfterTaskStatus();
+      return true;
     } catch (nextError) {
-      showMessage(messageOf(nextError, '업무 완료 처리에 실패했습니다.'), 'error');
+      if (currentAccount()) {
+        const error = messageOf(nextError, '업무 완료 처리에 실패했습니다.');
+        if (onError) onError(error);
+        else showMessage(error, 'error');
+      }
+      return false;
     } finally {
       taskStatusInFlight.current = false;
       setTaskBusyId(null);
@@ -900,7 +923,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
     try {
       const reminderGuard = reminderSessionEpoch.capture();
       const result = await deleteWorklog(client, recordId);
-      removeVisibleRecordForConversion(recordId);
+      removeVisibleRecord(recordId);
       setSelectedTask((current) => current?.task.pageId === recordId ? null : current);
       try {
         await cancelSavedScheduleReminders(result.cancelledScheduleIds || [], reminderGuard);
@@ -924,13 +947,16 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
 
   async function undoCompletedTask() {
     if (!session || !client || !undoTask || taskBusyId || taskStatusInFlight.current || recordMutationInFlight.current) return;
+    const currentAccount = reminderSessionEpoch.capture();
     taskStatusInFlight.current = true;
     const target = undoTask;
     setTaskBusyId(target.pageId);
     clearMessage();
     try {
       const accessToken = await getFreshAccessToken(client);
+      if (!currentAccount()) return;
       await updateWorklogStatus(accessToken, target.pageId, target.status);
+      if (!currentAccount()) return;
       let attentionError = '';
       if (target.previousAttentionAt) {
         try {
@@ -939,17 +965,15 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
           attentionError = messageOf(nextError, '기존 다시 알림을 복원하지 못했습니다.');
         }
       }
+      if (!currentAccount()) return;
       setUndoTask(null);
       showMessage(
         attentionError ? `${target.title} 완료는 되돌렸지만 다시 알림은 확인이 필요합니다. ${attentionError}` : `${target.title} 완료 처리를 되돌렸습니다.`,
         attentionError ? 'error' : 'success',
       );
-      if (!await refreshBriefing()) showMessage(
-        attentionError ? `${target.title} 완료는 되돌렸습니다. 다시 알림과 목록을 확인해주세요. ${attentionError}` : `${target.title} 완료는 되돌렸습니다. 목록만 새로고침해주세요.`,
-        attentionError ? 'error' : 'info',
-      );
+      refreshAfterTaskStatus();
     } catch (nextError) {
-      showMessage(messageOf(nextError, '완료 처리를 되돌리지 못했습니다.'), 'error');
+      if (currentAccount()) showMessage(messageOf(nextError, '완료 처리를 되돌리지 못했습니다.'), 'error');
     } finally {
       taskStatusInFlight.current = false;
       setTaskBusyId(null);
@@ -1233,7 +1257,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
       : current);
   }
 
-  function removeVisibleRecordForConversion(recordId: string) {
+  function removeVisibleRecord(recordId: string) {
     setBriefing((current) => {
       if (!current) return current;
       const structure = { ...(current.structure || {}) };
@@ -1247,6 +1271,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
         ...current,
         structure,
         notes: (current.notes || []).filter((note) => note.pageId !== recordId),
+        resurface: current.resurface?.filter(task => task.pageId !== recordId),
       };
     });
   }
@@ -1311,7 +1336,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
       if (editDate && editTime && result.mode === 'data_core') {
         setSavedReminder({ target: { recordId, scheduleId: result.schedule?.id, title: visibleTitle }, message: reminderFeedback });
       }
-      if (result.actionKindChanged) removeVisibleRecordForConversion(recordId);
+      if (result.actionKindChanged) removeVisibleRecord(recordId);
       else updateVisibleTaskTitle(recordId, visibleTitle);
       setEditReady(false);
       setEditStatus(result.actionKindChanged
@@ -1469,7 +1494,6 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
     {savedReminder && !savedReminder.transient && !(screen === 'home' && matchingDirectReminder) ? <View style={[styles.card, { backgroundColor: homeColors.surface }]}><Text accessibilityLiveRegion="polite" style={{ color: homeColors.text }}>{savedReminder.message}</Text><View style={styles.statusActions}>
       {savedReminder.voiceSchedule && savedReminder.target.scheduleId ? <Button title={savedReminder.nameSuggestion ? `${savedReminder.nameSuggestion.name} 적용` : '일정 수정'} onPress={() => void openScheduleEditor({ id: savedReminder.target.scheduleId!, title: savedReminder.target.title }, undefined, savedReminder.nameSuggestion?.title)} /> : null}
       <Button title="이 기록의 알림 추가·확인" onPress={() => setReminderTarget(savedReminder.target)} /><Button title="닫기" onPress={() => setSavedReminder(null)} /></View></View> : null}
-    {undoTask && screen !== 'home' ? <View style={styles.undoBar}><Text style={styles.undoText}>{undoTask.title} 완료 처리</Text><Pressable accessibilityRole="button" disabled={Boolean(taskBusyId)} onPress={() => void undoCompletedTask()}><Text style={styles.undoAction}>실행 취소</Text></Pressable></View> : null}
       {undoNote ? <View style={styles.undoBar}><Text style={styles.undoText}>메모를 완료했습니다. 기록은 업무일지에 남습니다.</Text><Pressable accessibilityRole="button" disabled={Boolean(noteBusyId)} onPress={() => void undoAcknowledgedNote()}><Text style={styles.undoAction}>실행 취소</Text></Pressable></View> : null}
     {screen === 'work' && message && messageTone !== 'success' ? <Text accessibilityLiveRegion="polite" style={[styles.messageInline, messageTone === 'error' ? styles.messageError : styles.messageInfo]}>{message}</Text> : null}
     {screen === 'taejang' && canOpenTaejang ? <View style={{ gap: mobileTheme.spacing.control }}>
@@ -1603,8 +1627,8 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
         <Text style={styles.detailTitle}>상태 변경</Text>
         <View style={styles.statusActions}>{(['완료', '진행중', '대기', '확인필요'] as const).map(status => <Pressable key={status} accessibilityRole="button"
           style={[styles.statusButton, selectedTask.task.status === status ? styles.statusButtonActive : null]}
-          disabled={busy || selectedTask.task.status === status} onPress={() => void changeTaskStatus(status)}>
-          <Text style={styles.statusButtonText}>{status}</Text>
+          disabled={busy || Boolean(taskBusyId) || selectedTask.task.status === status} onPress={() => void changeTaskStatus(status)}>
+          <Text style={styles.statusButtonText}>{status === '완료' && taskBusyId === selectedTask.task.pageId ? '처리 중' : status}</Text>
         </Pressable>)}</View>
         <Button title="알림 설정" onPress={() => setReminderTarget({ recordId: selectedTask.task.pageId, title: selectedTask.task.title || '업무' })} />
         {selectedTask.task.pageId && selectedTask.task.dueKey ? <CalendarExportPreview recordId={selectedTask.task.pageId}
@@ -1665,9 +1689,9 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
     {screen === 'reminderSettings' ? <View style={styles.panel}><PanelHead eyebrow="설정" title="알림·리마인더" onClose={() => setScreen('settings')} /><ReminderSettings /></View> : null}
     {screen === 'patchNotes' ? <View style={styles.card}><PanelHead eyebrow="업데이트" title="패치노트" onClose={() => setScreen('settings')} /><Text style={styles.helpText}>{APP_BUILD_INFO.help}</Text><Text style={styles.body}>이 앱에 포함된 변경사항입니다. 최근 3건부터 확인할 수 있습니다.</Text>{MOBILE_PATCH_NOTES.slice(0, patchNotesExpanded ? undefined : 3).map((note) => <View key={`${note.date}-${note.title}`} style={styles.detailSection}><Text style={styles.meta}>{note.date}</Text><Text style={styles.detailTitle}>{note.title}</Text><Text style={styles.body}>{note.summary}</Text>{note.items.map((item) => <Text key={item} style={styles.patchNoteItem}>• {item}</Text>)}</View>)}{MOBILE_PATCH_NOTES.length > 3 ? <Pressable accessibilityRole="button" accessibilityLabel={patchNotesExpanded ? '이전 업데이트 접기' : `이전 업데이트 ${MOBILE_PATCH_NOTES.length - 3}건 더 보기`} style={styles.moreButton} onPress={() => setPatchNotesExpanded(value => !value)}><Text style={styles.moreButtonText}>{patchNotesExpanded ? '이전 업데이트 접기' : `이전 업데이트 ${MOBILE_PATCH_NOTES.length - 3}건 더 보기`}</Text></Pressable> : null}</View> : null}
   </ScrollView>
-  {(screen === 'home' || screen === 'work') && ((screen === 'home' && undoTask) || (message && messageTone === 'success') || savedReminder?.transient) ? <View style={styles.homeSnack} accessibilityLiveRegion="polite">
-    <Text style={styles.undoText} numberOfLines={2}>{screen === 'home' && undoTask ? `${undoTask.title} 완료` : (messageTone === 'success' && message) || savedReminder?.message}</Text>
-    {screen === 'home' && undoTask ? <Pressable accessibilityRole="button" disabled={Boolean(taskBusyId)} style={styles.snackAction} onPress={() => void undoCompletedTask()}>
+  {(screen === 'home' || screen === 'work') && (undoTask || (message && messageTone === 'success') || savedReminder?.transient) ? <View style={styles.homeSnack} accessibilityLiveRegion="polite">
+    <Text style={styles.undoText} numberOfLines={2}>{undoTask ? `${undoTask.title} 완료` : (messageTone === 'success' && message) || savedReminder?.message}</Text>
+    {undoTask ? <Pressable accessibilityRole="button" disabled={Boolean(taskBusyId)} style={styles.snackAction} onPress={() => void undoCompletedTask()}>
       <Text style={styles.undoAction}>실행 취소</Text>
     </Pressable> : <>
       {savedReminder?.transient && savedReminder.voiceSchedule && savedReminder.target.scheduleId && !(messageTone === 'success' && message) ?
@@ -1756,13 +1780,13 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
     ownerId={session.user.id}
     onMoved={(feedback, destination) => {
       setWorkDestination({...destination,ownerId:session.user.id});
-      if (editTaskId) { editDetailsCache.current.delete(editTaskId); removeVisibleRecordForConversion(editTaskId); }
+      if (editTaskId) { editDetailsCache.current.delete(editTaskId); removeVisibleRecord(editTaskId); }
       setEditTaskId(null); setScreen('work'); showMessage(feedback,'info'); void refreshBriefing();
     }}
     onScheduled={(schedule, message) => {
       if (editTaskId) {
         editDetailsCache.current.delete(editTaskId);
-        removeVisibleRecordForConversion(editTaskId);
+        removeVisibleRecord(editTaskId);
       }
       setSavedReminder({ target: { scheduleId: schedule.id, title: schedule.title }, message, startsAt: schedule.startsAt });
       setNotificationScheduleId(schedule.id);

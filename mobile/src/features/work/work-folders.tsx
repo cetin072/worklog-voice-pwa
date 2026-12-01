@@ -17,7 +17,7 @@ import { canMoveFolder, folderPath, loadWorkOverview, organizeRecord, saveFolder
 type Props = {
   initialFolder?: string | null; initialSection?: WorkSection; onViewChange?: (scope: WorkScope, section: WorkSection) => void; client: PlatformSupabaseClient;
   userId: string; revision: number; busy: boolean;
-  onComplete: (task: BriefingTask) => Promise<void>;
+  onComplete: (task: BriefingTask, onError: (message: string) => void) => Promise<boolean>;
   onJournal: () => void; onSearch: () => void;
   onEdit: (record: FolderRecord) => void; onDelete: (record: FolderRecord) => void; onReminder: (record: FolderRecord) => void;
   onReview?: (record: FolderRecord) => void;
@@ -41,6 +41,8 @@ export function WorkFolders({ client, userId, revision, initialFolder, initialSe
   const [moving, setMoving] = useState<FolderRecord | WorkFolder | null>(null);
   const [menu, setMenu] = useState<'workspace' | FolderRecord | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [completingId, setCompletingId] = useState<string | null>(null);
+  const [completionError, setCompletionError] = useState<{ id: string; message: string } | null>(null);
   const epoch = useRef(0), locked = useRef(false), mounted = useRef(true);
   const folderNameInput = useRef<TextInput>(null);
   const key = `${scope}:${section}`;
@@ -82,14 +84,37 @@ export function WorkFolders({ client, userId, revision, initialFolder, initialSe
     } catch (e) { if (request === epoch.current) setError(e instanceof Error ? e.message : '더 불러오지 못했습니다.'); }
     finally { locked.current = false; if (request === epoch.current) setLoading(false); }
   }
-  const disabled = busy || externalBusy || loading;
+  const mutationBusy = busy || externalBusy || completingId !== null;
+  const disabled = mutationBusy || loading;
+
+  async function completeRecord(record: FolderRecord) {
+    if (locked.current || disabled) return;
+    locked.current = true;
+    setCompletingId(record.id);
+    setCompletionError(null);
+    try {
+      const saved = await onComplete({
+        pageId: record.id,
+        title: record.title,
+        status: record.status === 'waiting' ? '대기' : record.status === 'needs_review' ? '확인필요' : '진행중',
+        nextAttentionAt: record.next_attention_at || undefined,
+      }, message => { if (mounted.current) setCompletionError({ id: record.id, message }); });
+      if (saved && mounted.current) {
+        setSnapshot(current => current && { ...current, records: current.records.filter(row => row.id !== record.id) });
+      }
+    } finally {
+      locked.current = false;
+      if (mounted.current) setCompletingId(null);
+    }
+  }
+
   const button = (label: string, action: () => void, off = disabled, text = label) => <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={off} style={[styles.button, off && styles.disabled]} onPress={action}><Text style={styles.buttonText}>{text}</Text></Pressable>;
   const closeDialog = () => { if (!busy) { setEditor(null); setMoving(null); setMenu(null); } };
-  const scopeButton = (value: WorkScope, label: string, count?: number) => <Pressable key={value ?? 'unclassified'} accessibilityRole="button" accessibilityLabel={`${label} ${count ?? '확인 중'}개 할 일`} accessibilityState={{ selected: scope === value }} disabled={busy || externalBusy} style={[styles.folder, scope === value && styles.active]} onPress={() => { setScope(value); setExpanded(null); }}><Text style={[styles.folderName, scope === value && styles.selectedText]}>{label}</Text><Text style={styles.count}>{count ?? '—'}</Text></Pressable>;
+  const scopeButton = (value: WorkScope, label: string, count?: number) => <Pressable key={value ?? 'unclassified'} accessibilityRole="button" accessibilityLabel={`${label} ${count ?? '확인 중'}개 할 일`} accessibilityState={{ selected: scope === value }} disabled={mutationBusy} style={[styles.folder, scope === value && styles.active]} onPress={() => { setScope(value); setExpanded(null); }}><Text style={[styles.folderName, scope === value && styles.selectedText]}>{label}</Text><Text style={styles.count}>{count ?? '—'}</Text></Pressable>;
   return <View style={styles.card}>
     <View style={styles.heading}><Text style={styles.title}>업무</Text><View style={styles.actions}>
-      <Pressable accessibilityRole="button" accessibilityLabel="새로고침" disabled={disabled} style={styles.refresh} onPress={() => setRefresh(n => n + 1)}><Text style={styles.link}>새로고침</Text></Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="업무 메뉴" style={styles.menuButton} disabled={busy || externalBusy} onPress={() => setMenu('workspace')}><Text style={styles.buttonText}>업무 메뉴</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="새로고침" disabled={disabled} style={styles.refresh} onPress={() => { setCompletionError(null); setRefresh(n => n + 1); }}><Text style={styles.link}>새로고침</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="업무 메뉴" style={styles.menuButton} disabled={mutationBusy} onPress={() => setMenu('workspace')}><Text style={styles.buttonText}>업무 메뉴</Text></Pressable>
     </View></View>
     <View style={styles.heading}><Text style={styles.help}>폴더 · 남은 할 일</Text><Pressable accessibilityRole="button" accessibilityLabel={currentFolder ? '하위 폴더 만들기' : '폴더 만들기'} style={styles.refresh} disabled={disabled || !snapshot} onPress={() => setEditor({ id: randomUUID(), name: '', parent_id: currentFolder?.id || null, version: -1 })}><Text style={styles.link}>＋ 폴더</Text></Pressable></View>
     <View style={styles.folders}>
@@ -98,10 +123,10 @@ export function WorkFolders({ client, userId, revision, initialFolder, initialSe
       {folders.map(item => scopeButton(item.id, folderPath(folders, item.id), item.task_count))}
     </View>
     <Text style={styles.scopeLabel}>{scope === 'all' ? '전체 업무' : scope === null ? '미분류' : folderPath(folders, scope)}{currentFolder && folders.some(item => item.parent_id === currentFolder.id) ? ' · 하위 폴더 포함' : ''}</Text>
-    <View style={styles.tabs}>{([['tasks', '할 일'], ['notes', '메모·자료'], ['completed', '완료']] as const).map(([value, label]) => <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: section === value }} disabled={busy || externalBusy} style={[styles.tab, section === value && styles.active]} onPress={() => { setSection(value); setExpanded(null); }}><Text style={[styles.tabText, section === value && styles.selectedText]}>{label}</Text></Pressable>)}</View>
+    <View style={styles.tabs}>{([['tasks', '할 일'], ['notes', '메모·자료'], ['completed', '완료']] as const).map(([value, label]) => <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: section === value }} disabled={mutationBusy} style={[styles.tab, section === value && styles.active]} onPress={() => { setSection(value); setExpanded(null); }}><Text style={[styles.tabText, section === value && styles.selectedText]}>{label}</Text></Pressable>)}</View>
     {section === 'notes' ? <WorkDocuments key={scope ?? 'unclassified'}
       client={client} owner={userId} scope={scope} folders={folders} revision={`${revision}:${refresh}`}
-      notes={sameScope ? snapshot : null} busy={busy || externalBusy}
+      notes={sameScope ? snapshot : null} busy={mutationBusy}
       onEditNote={onEdit} onDeleteNote={onDelete} onConvertNote={onConvertNote} onReminderNote={onReminder}
       onMoveNote={record => setMoving(record)} onAddDocumentTask={onAddDocumentTask} /> : null}
     {section === 'completed' ? <Pressable accessibilityRole="button" accessibilityLabel="날짜별 업무일지" style={styles.refresh} onPress={onJournal}><Text style={styles.link}>날짜별 업무일지 ›</Text></Pressable> : null}
@@ -119,10 +144,11 @@ export function WorkFolders({ client, userId, revision, initialFolder, initialSe
       <View style={styles.recordActions}>
         {section !== 'completed' ? button(`${record.title} 수정`, () => onEdit(record), disabled, '편집') : null}
         {button(`${record.title} 더 보기`, () => setMenu(record), disabled, '더보기')}
-        {section !== 'completed' ? <RecordCompleteButton label={`${record.title} 완료`} disabled={disabled} onPress={() => void mutate(() => onComplete({ pageId: record.id, title: record.title, status: record.status === 'waiting' ? '대기' : record.status === 'needs_review' ? '확인필요' : '진행중', nextAttentionAt: record.next_attention_at || undefined }))} /> : null}
+        {section !== 'completed' ? <RecordCompleteButton label={`${record.title} 완료`} disabled={disabled} pending={completingId === record.id} onPress={() => void completeRecord(record)} /> : null}
       </View>
+      {completionError?.id === record.id ? <Text accessibilityLiveRegion="polite" style={styles.error}>{completionError.message}</Text> : null}
     </View>)}
-    {section !== 'notes' && sameScope && snapshot && nextOffset < snapshot.total_count ? button('더 불러오기', () => void loadMore()) : null}
+    {section !== 'notes' && sameScope && snapshot && nextOffset < snapshot.total_count ? button('더 불러오기', () => void loadMore(), disabled || Boolean(error)) : null}
     {editor || moving || menu ? <Modal transparent animationType="fade" onShow={() => editor && folderNameInput.current?.focus()} onRequestClose={closeDialog}>
       <KeyboardAvoidingView style={styles.editorOverlay} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView style={styles.editorScroll} contentContainerStyle={styles.editorContent} keyboardShouldPersistTaps="handled">
