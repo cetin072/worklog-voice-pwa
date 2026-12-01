@@ -24,16 +24,19 @@ export function HomeCalendar({ repeatingWorks = [], repeatingLoading = false, re
   const palette = paletteOverride ?? themePalette;
   const [selected, setSelected] = useState(today), [expanded, setExpanded] = useState(false);
   const [opened, setOpened] = useState<string | null>(null);
-  const [nextWeekOpen, setNextWeekOpen] = useState(false);
+  const [agendaWeekStart, setAgendaWeekStart] = useState<string | null>(null);
   const days = calendarDays(selected, expanded);
   const months = calendarMonths(days);
   const calendar = useHomeCalendarData(months.join(','), revision, fallback, repeatingWorks);
   const { events: combined, integrated, loaded, limited, personalOnly, busy, error, external, reloadLocal } = calendar;
   const nextWeekDays = nextCalendarWeek(today);
-  const nextWeekMonths = calendarMonths(nextWeekDays);
   const nextWeekStart = nextWeekDays[0], nextWeekEnd = nextWeekDays[6];
   const shortDate = (day: string) => `${Number(day.slice(5, 7))}/${Number(day.slice(8))}`;
-  const reuseCalendar = nextWeekMonths.every(month => months.includes(month));
+  const agendaDays = agendaWeekStart ? calendarDays(agendaWeekStart, false).filter(day => day !== null) : [];
+  const agendaMonths = calendarMonths(agendaDays);
+  const reuseCalendar = agendaMonths.every(month => months.includes(month));
+  const agendaTitle = agendaDays.includes(today) ? '이번 주 일정'
+    : agendaWeekStart === nextWeekStart ? '다음 주 일정' : '주간 일정';
   useEffect(() => { setSelected(today); setOpened(null); }, [today, todayRevision]);
   useEffect(() => {
     if (focusId && focusDate && Number.isFinite(Date.parse(focusDate))) { setSelected(seoulDate(focusDate)); setOpened(focusId); }
@@ -92,7 +95,7 @@ export function HomeCalendar({ repeatingWorks = [], repeatingLoading = false, re
       {nextWeekEnd <= '2099-12-31' ? <View style={styles.weekFooter}>
         <Pressable accessibilityRole="button" accessibilityLabel="다음 주"
           accessibilityHint={`${shortDate(nextWeekStart)}부터 ${shortDate(nextWeekEnd)}까지 일정 열기`}
-          onPress={() => setNextWeekOpen(true)} style={styles.nextWeek}>
+          onPress={() => setAgendaWeekStart(nextWeekStart)} style={styles.nextWeek}>
           <Text style={[styles.link, { color: palette.accent }]}>다음 주</Text>
           <Text style={[styles.muted, { color: palette.muted }]}>{shortDate(nextWeekStart)} ~ {shortDate(nextWeekEnd)}</Text>
           <LineIcon name="next" color={palette.accent} size={16} />
@@ -160,10 +163,10 @@ export function HomeCalendar({ repeatingWorks = [], repeatingLoading = false, re
     </View> : null}
     {focusId && !busy && !rows.some(row => row.id === focusId) ? <View style={styles.details}>{fallback.find(s => s.scheduleId === focusId) ? renderSchedule(fallback.find(s => s.scheduleId === focusId)!) : <Text style={[styles.muted, { color: palette.muted }]}>선택한 일정은 해당 날짜의 업무일지 또는 내 캘린더에서 확인해주세요.</Text>}</View> : null}
     </View>
-    {nextWeekOpen ? <NextWeekAgenda days={nextWeekDays} data={reuseCalendar ? calendar : undefined}
-      monthKey={nextWeekMonths.join(',')} revision={revision} fallback={fallback} repeatingWorks={repeatingWorks}
+    {agendaWeekStart ? <NextWeekAgenda days={agendaDays} title={agendaTitle} data={reuseCalendar ? calendar : undefined}
+      monthKey={agendaMonths.join(',')} revision={revision} fallback={fallback} repeatingWorks={repeatingWorks}
       repeatingLoading={repeatingLoading} repeatingFailed={repeatingFailed} reloadRepeating={reloadRepeating}
-      palette={palette} onClose={() => setNextWeekOpen(false)} /> : null}
+      palette={palette} onWeekChange={setAgendaWeekStart} onClose={() => setAgendaWeekStart(null)} /> : null}
   </View>;
 }
 const styles = StyleSheet.create({

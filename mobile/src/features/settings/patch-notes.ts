@@ -10,9 +10,9 @@ export type PatchNoteEntry = {
 export const MOBILE_PATCH_NOTES: PatchNoteEntry[] = [
   {
     date: '2026-12-01',
-    title: '다음 주 일정의 날짜 범위 표시',
-    summary: '홈의 다음 주 버튼에 시작일과 종료일을 표시해 이번 주와 구분할 수 있습니다.',
-    items: [],
+    title: '주간 일정에서 앞뒤 주 이동',
+    summary: '주간 일정 화면에서 이전 주와 다음 주를 눌러 다른 주의 일정을 볼 수 있습니다.',
+    items: ['홈의 다음 주 버튼에 열리는 주의 날짜 범위가 표시됩니다.'],
   },
   {
     date: '2026-12-01',
