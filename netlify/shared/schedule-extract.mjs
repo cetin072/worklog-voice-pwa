@@ -1,5 +1,5 @@
 import {
-  countKoreanDateSignals as coreDateSignalCount,
+  koreanDateSignals,
   countKoreanTimeSignals as coreTimeSignalCount,
   parseKoreanDateExpression as coreParseDate,
   parseKoreanTimeExpression as coreParseTime,
@@ -212,19 +212,19 @@ export function extractScheduleFromText(value,recordedAt=new Date()){
   if(!base) return {text:source,dueStart:"",dateKey:"",hasTime:false,matched:false};
 
   const relative=relativeTime(source,recordedAt);
-  const relativeDatePart=coreParseDate(source,base,{policy:"schedule"});
-  const relativeDateSignals=coreDateSignalCount(source,{policy:"schedule"});
+  const datePart=coreParseDate(source,base,{policy:"schedule"});
+  const dateSignals=koreanDateSignals(source);
   const relativeClockSignals=coreTimeSignalCount(source);
   if(relative.ambiguous || (relative.matched && relativeClockSignals>0)){
     return {text:source,dueStart:"",dateKey:"",hasTime:false,matched:false};
   }
   if(relative.matched){
-    const redundantToday=relativeDateSignals===0
-      || (relativeDateSignals===1 && relativeDatePart?.raw==="오늘" && relativeDatePart.key===relative.dateKey);
+    const redundantToday=dateSignals.length===0
+      || (dateSignals.length===1 && datePart?.raw==="오늘" && datePart.key===relative.dateKey);
     if(!redundantToday){
       return {text:source,dueStart:"",dateKey:"",hasTime:false,matched:false};
     }
-    const cleaned=removeSchedulePhrase(source,[relative.raw,relativeDatePart?.raw]);
+    const cleaned=removeSchedulePhrase(source,[relative.raw,datePart?.raw]);
     return {
       text:cleaned || source,
       dueStart:relative.iso,
@@ -235,10 +235,13 @@ export function extractScheduleFromText(value,recordedAt=new Date()){
     };
   }
 
-  const datePart=relativeDatePart;
   const timePart=coreParseTime(source);
-  const signals={dates:relativeDateSignals,times:relativeClockSignals};
-  const ambiguous=signals.dates>1 || signals.times>1 || signals.dates>Number(Boolean(datePart)) || signals.times>Number(Boolean(timePart)) || !schedulePartsAreLinked(source,datePart,timePart);
+  const repeatedDate=Boolean(timePart && datePart && dateSignals.length>1
+    && dateSignals.every(signal=>signal.raw===datePart.raw)
+    && schedulePartsAreLinked(source,dateSignals[0],dateSignals.at(-1))
+    && koreanDateSignals(source,{policy:"journal"}).every(signal=>signal.raw===datePart.raw));
+  const ambiguous=(!repeatedDate && dateSignals.length>Number(Boolean(datePart)))
+    || relativeClockSignals>Number(Boolean(timePart)) || !schedulePartsAreLinked(source,datePart,timePart);
   if(ambiguous){
     return {text:source,dueStart:"",dateKey:"",hasTime:false,matched:false};
   }
@@ -258,6 +261,7 @@ export function extractScheduleFromText(value,recordedAt=new Date()){
     dateKey,
     hasTime:Boolean(timePart),
     dateSpecified:Boolean(datePart),
+    ...(repeatedDate ? {repeatedDate:true} : {}),
     matched:true
   };
 }
