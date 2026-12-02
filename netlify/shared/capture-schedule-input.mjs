@@ -78,6 +78,57 @@ function checkedDateKey(year, month, day, weekday) {
   return date;
 }
 
+const MAIL_SENDER = /^보낸\s*사람(?=\s|[:：]|$)/;
+const MAIL_RECIPIENT = /^받는\s*사람(?=\s|[:：]|$)/;
+const MAIL_SENT_DATE = /^(20\d{2})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일(?:\s*\(([월화수목금토일])(?:요일)?\))?(?=\s|$)/;
+const MAIL_DUE_LABEL = /^(?:[•●▪■※*·\-]\s*)?(?:회신|제출|접수|신청|응답|회답)\s*(?:기한|마감)\s*[:：]?\s*/;
+const MAIL_DUE_DATE = String.raw`(?:(20\d{2})\s*[년./-]\s*)?(\d{1,2})\s*[월./-]\s*(\d{1,2})\s*(?:일|\.)?\s*(?:\(\s*([월화수목금토일])(?:요일)?\s*\))?`;
+const MAIL_SUBJECT_DUE = new RegExp(String.raw`\s*\(\s*${MAIL_DUE_DATE}\s*까지\s*\)\s*$`);
+const MAIL_DUE_VALUE = new RegExp(String.raw`^${MAIL_DUE_DATE}\s*(?:까지)?\s*[.!]?$`);
+
+function mailDueDate(match, sentDate) {
+  if (!match || !sentDate) return '';
+  const [, year, month, day, weekday] = match;
+  const sentYear = Number(sentDate.slice(0, 4));
+  for (const candidate of year ? [+year] : [sentYear, sentYear + 1]) {
+    const date = checkedDateKey(candidate, +month, +day, weekday);
+    if (date && date >= sentDate && (year || Date.parse(date) - Date.parse(sentDate) <= 180 * 86400000)) return date;
+  }
+  return '';
+}
+
+function mailDeadline(lines, review) {
+  const sender = lines.findIndex(line => MAIL_SENDER.test(line));
+  if (sender < 1 || !lines.slice(sender + 1, sender + 8).some(line => MAIL_RECIPIENT.test(line))) return null;
+  const subject = lines.slice(0, sender).filter(line => !/^(?:(?:이전|다음|뒤로|이전\s+다음|[<‹〈❮]))$/.test(line)).join(' ');
+  const subjectDue = MAIL_SUBJECT_DUE.exec(subject);
+  const title = (subjectDue ? subject.slice(0, subjectDue.index) : subject).trim().slice(0, 140);
+  if (!title || !/(?:제출|회신|응답|회답|접수|신청)/.test(title)) return null;
+
+  const body = lines.slice(sender + 1);
+  const quote = body.findIndex(line => MAIL_SENDER.test(line) || /원본\s*메일|전달된\s*(?:메일|메시지)/.test(line));
+  const current = quote < 0 ? body : body.slice(0, quote);
+  const deadlines = current.flatMap((line, index) => {
+    const label = MAIL_DUE_LABEL.exec(line);
+    if (!label) return [];
+    const value = line.slice(label[0].length) || current[index + 1] || '';
+    return [MAIL_DUE_VALUE.exec(value)];
+  });
+  if (!subjectDue && !deadlines.length) return null;
+
+  const sent = current.slice(0, 9).map(line => MAIL_SENT_DATE.exec(line)).find(Boolean);
+  const sentDate = sent && checkedDateKey(+sent[1], +sent[2], +sent[3], sent[4]);
+  const dates = [...deadlines, ...(subjectDue ? [subjectDue] : [])].map(match => mailDueDate(match, sentDate));
+  if (!deadlines.length || dates.some(date => !date || date !== dates[0])) {
+    return review('ambiguous_mail_deadline', { title });
+  }
+
+  const followUp = current.some(line => /(?:회신|제출)\s*방법\s*:\s*첨부된\s*엑셀\s*파일\s*형식\s*그대로\s*회신/.test(line))
+    ? '첨부 엑셀 양식 그대로 회신' : '';
+  return { kind: 'task', title, date: dates[0], time: '', description: followUp, reason: 'mail_deadline',
+    transcript: title, status: '진행중', followUp };
+}
+
 function confirmedBookingCard(lines, now, review) {
   const confirmations = lines.flatMap((line, index) => CONFIRMED_BOOKING.test(line) ? [index] : []);
   if (!confirmations.length) return null;
@@ -239,12 +290,13 @@ export function captureScheduleInput(ocr, now = new Date().toISOString()) {
   const reviewLine = eventLine || body.find(x => countKoreanDateSignals(normalized(x), { policy: 'journal' }) || countKoreanTimeSignals(x)) || body.find(x => x.length >= 6);
   const relevant = [reviewLine, place && place !== reviewLine ? place : ''].filter(Boolean).join(' · ');
   const description = (relevant || '날짜와 약속 내용을 확인해주세요.').slice(0, 200);
-  const review = (reason, hint) => ({ kind: 'review', title: hint?.title || description.slice(0, 140), date: '', time: '', description, reason,
+  const review = (reason, hint) => ({ kind: 'review', title: hint?.title || description.slice(0, 140), date: '', time: '', description: hint?.description || description, reason,
     ...(hint && (hint.date || hint.time) ? { reviewHint: { date: hint.date || '', time: hint.time || '' } } : {}),
     // Dates stay in a non-parsed existing followUp field, never in transcript.
-    reviewContentTitle: true, transcript: '캡처 일정 확인 필요', status: '확인필요', followUp: description });
+    reviewContentTitle: true, transcript: '캡처 일정 확인 필요', status: '확인필요', followUp: hint?.description || description });
   if (!clean.length) throw new Error('CAPTURE_NO_TEXT');
-  const structured = structuredEvent(clean, now, review) || confirmedBookingCard(clean, now, review);
+  const structured = mailDeadline(clean, (reason, hint) => review(reason, { ...hint, description: '메일의 회신·제출 기한을 확인해주세요.' }))
+    || structuredEvent(clean, now, review) || confirmedBookingCard(clean, now, review);
   if (structured) return structured;
   if (lines.some(line => CHAT_CLOCK.test(line))) {
     const conversation = headers.length === 1 ? chatBody(clean.slice(clean.indexOf(headers[0]) + 1)) : body;

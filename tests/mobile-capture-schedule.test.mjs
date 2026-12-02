@@ -8,6 +8,43 @@ import { classifyWorklogAction } from '../netlify/shared/action-engine-v1.mjs';
 register('./helpers/mobile-ts-loader.mjs', import.meta.url);
 const { createCaptureInbox } = await import('../mobile/src/features/capture/capture-inbox.ts');
 const now = '2026-10-31T00:00:00Z';
+const deadlineMail = [
+  '이전 다음', '[예시 기관] 표준사업장 조회 대상자', '명단 제출 요청 (12/4(금)까지)',
+  '보낸사람 예시 발신자 <sender@example.invalid>', '받는사람 recipient@example.invalid',
+  '2026년12월 2일(수) 오후 433', '첨부 1개', '조회 대상자 명단.xlsx',
+  '사업주 및 근로자 전원의 정보를 작성하여 회신해 주세요.',
+  '* 회신 기한: 12월 4일(금)까지', '* 회신 방법: 첨부된 엑셀 파일 형식 그대로 회신',
+].join('\n');
+
+test('a mail capture uses its reply deadline for a date-only task and sends only the subject and safe instructions', () => {
+  const result = captureScheduleInput(deadlineMail, '2026-12-02T12:00:00Z');
+  assert.deepEqual(result, {
+    kind: 'task', title: '[예시 기관] 표준사업장 조회 대상자 명단 제출 요청', date: '2026-12-04', time: '',
+    description: '첨부 엑셀 양식 그대로 회신', reason: 'mail_deadline',
+    transcript: '[예시 기관] 표준사업장 조회 대상자 명단 제출 요청', status: '진행중', followUp: '첨부 엑셀 양식 그대로 회신',
+  });
+  const wrapped = deadlineMail.replace('회신 기한: 12월', '회신기한：\n12월');
+  assert.deepEqual(captureScheduleInput(wrapped, '2027-01-01T00:00:00Z'), result);
+});
+
+test('mail deadlines handle year rollover and leave conflicting or timed deadlines for review', () => {
+  const yearEnd = deadlineMail.replace('12/4(금)', '1/4(월)').replace('12월 4일(금)', '1월 4일(월)').replace('12월 2일(수)', '12월 29일(화)');
+  assert.equal(captureScheduleInput(yearEnd, now).date, '2027-01-04');
+  for (const text of [
+    deadlineMail.replace('12월 4일(금)', '12월 7일(월)'),
+    deadlineMail.replace('12월 4일(금)', '12월 4일(목)'),
+    deadlineMail.replace('12월 4일(금)까지', '12월 4일(금) 오후 6시까지'),
+    deadlineMail.replace('* 회신 기한: 12월 4일(금)까지', ''),
+  ]) {
+    const decision = captureScheduleInput(text, now);
+    assert.equal(decision.kind, 'review');
+    assert.equal(decision.date, '');
+    assert.match(decision.title, /명단 제출 요청/);
+    assert.doesNotMatch(JSON.stringify(decision), /example\.invalid|오후 433/);
+  }
+  assert.equal(captureScheduleInput('명단 제출 요청 (12/4(금)까지)\n회신 기한: 12월 4일(금)까지', now).kind, 'review');
+});
+
 const reservation = [
   '서비스센터 알림톡', '채팅 종료', '알림톡 도착',
   '[서비스센터 예약 안내]', '■ 고객명: 예시 사용자', '고객번호: 1234567890',

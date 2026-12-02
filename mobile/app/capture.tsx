@@ -59,6 +59,7 @@ export default function CaptureScreen() {
   const visible = entry && entry.owner === owner && (!hash || entry.hash === hash) ? entry : null;
   const id = visible?.saved?.dataCoreWorkRecordId || visible?.saved?.pageId;
   const confirmedSchedule = Boolean(visible?.saved?.scheduleCreated && visible?.saved?.scheduleId?.trim());
+  const deadlineTask = visible?.decision?.kind === 'task';
   async function loadEditorDetails(recordId: string) {
     if (!client || busy) return;
     const current = ++epoch.current;
@@ -119,7 +120,7 @@ export default function CaptureScreen() {
     if (!manual && router.canGoBack()) router.back();
     else router.replace(manual ? '/capture-manual' : '/');
   }
-  const savedDate = visible?.details ? visible.details.dueDate : visible?.decision?.date;
+  const savedDate = visible?.details ? visible.details.dueDate : deadlineTask ? '' : visible?.decision?.date;
   const savedTime = visible?.details ? visible.details.dueTime : visible?.decision?.time;
   const Button = ({ label, action, primary = false }: { label: string; action(): void; primary?: boolean }) => <Pressable accessibilityRole="button" disabled={busy} onPress={action} style={[styles.button, primary && styles.primaryButton]}><Text style={[styles.buttonText, primary && styles.primaryButtonText]}>{label}</Text></Pressable>;
   return <View style={[styles.page, { paddingTop: insets.top, paddingBottom: insets.bottom }]}><ScrollView contentContainerStyle={styles.content}>
@@ -127,10 +128,10 @@ export default function CaptureScreen() {
     {busy ? <View style={styles.card}><ActivityIndicator /><Text>이미지 확인·저장 중…</Text></View> : null}
     {!owner ? <View style={styles.card}><Text>이미지는 이 기기에 보관했습니다. 로그인하면 자동으로 저장합니다.</Text><Button label="로그인하기" action={() => router.replace('/')} /></View> : null}
     {visible?.saved ? <View style={styles.card}>
-      <Text accessibilityLiveRegion="polite" style={styles.title}>{visible.undone ? '등록을 취소했습니다.' : confirmedSchedule ? '일정을 저장했습니다.' : '확인 필요 기록으로 저장했습니다.'}</Text>
+      <Text accessibilityLiveRegion="polite" style={styles.title}>{visible.undone ? '등록을 취소했습니다.' : confirmedSchedule ? '일정을 저장했습니다.' : deadlineTask ? '할 일을 저장했습니다.' : '확인 필요 기록으로 저장했습니다.'}</Text>
       {visible.undone ? <><Text>{visible.details?.title || visible.decision?.title}</Text><Text>같은 캡처를 다시 등록할 수 있습니다.</Text><Button label="다시 등록" action={() => void registerAgain()} /></> : null}
-      {!visible.undone ? <><Text style={styles.title}>{visible.details?.title || visible.decision?.title}</Text><Text>{savedDate || '날짜 확인 필요'} {savedTime || ''}</Text>{visible.decision?.description && visible.decision.description !== (visible.details?.title || visible.decision.title) ? <Text>{visible.decision.description}</Text> : null}
-        {!confirmedSchedule ? <Text>{savedDate ? '업무에 날짜를 저장했습니다. 홈에서 일정과 알림 상태를 확인할 수 있습니다.' : '업무로 보관했습니다. 날짜를 확인해 주세요.'}</Text> : null}
+      {!visible.undone ? <><Text style={styles.title}>{visible.details?.title || visible.decision?.title}</Text><Text>{deadlineTask && !confirmedSchedule && savedDate ? `기한 ${savedDate}` : savedDate || '날짜 확인 필요'} {savedTime || ''}</Text>{visible.decision?.description && visible.decision.description !== (visible.details?.title || visible.decision.title) ? <Text>{visible.decision.description}</Text> : null}
+        {!confirmedSchedule && !deadlineTask ? <Text>{savedDate ? '업무에 날짜를 저장했습니다. 홈에서 일정과 알림 상태를 확인할 수 있습니다.' : '업무로 보관했습니다. 날짜를 확인해 주세요.'}</Text> : null}
         {!confirmedSchedule && !visible.details?.dueDate && !visible.details?.dueTime && visible.decision?.reviewHint ? <Text>읽은 값: {[visible.decision.reviewHint.date, visible.decision.reviewHint.time].filter(Boolean).join(' ')}. 확인한 뒤 저장해주세요.</Text> : null}
         <Button primary label={savedDate ? "내용 수정" : "날짜 수정"} action={() => void openEditor()} /><Button label="실행 취소" action={() => void undo()} /></> : null}
       {visible.reminderWarning ? <Text accessibilityLiveRegion="polite">{visible.reminderWarning}</Text> : null}
