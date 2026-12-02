@@ -22,13 +22,13 @@ function harness({ocrText='2099년 11월 3일 오후 3시 회사에서 회의',r
  let nonce=0;
  const modules={
   'expo-crypto':{randomUUID:()=>`aaaaaaaa-aaaa-4aaa-8aaa-${String(++nonce).padStart(12,'0')}`},
-  '../../../../netlify/shared/capture-schedule-input.mjs':{captureScheduleInput},
+  './capture-interpretation':{interpretCapture:async lines=>captureScheduleInput(lines.map(line=>line.text).join('\n'))},
   '@/src/platform/secure-storage':{secureSessionStorage:storage},'./capture-inbox':{createCaptureInbox},
   '@/src/features/schedule/worklog-reminder-adapter':{findWorklogReminder:async()=>({id:sid,status:'confirmed',title:details.title,startsAt:staleLink?'2099-11-01T07:00:00Z':`${details.dueDate}T${details.dueTime}:00+09:00`})},
   '@/src/platform/authenticated-access':{getFreshAccessToken:async()=>{if(switchToken)actor='bob';return actor+'-token';}},
   '@/src/features/schedule/schedule-reminder-snapshot':{reminderSessionEpoch:{capture:()=>()=>true},readOwnedReminderSnapshots:async()=>({rows:[{id:sid,title:'회의',startsAt:'2099-11-03T06:00:00Z',status:'confirmed',allDay:false}]})},
   './capture-files':{removeCaptureImage:async uri=>calls.push(['remove',uri])},
-  './capture-ocr':{recognizeCapture:async()=>{if(failOcr)throw Error('OCR');calls.push(['ocr']);return ocrText;}},
+  './capture-ocr':{recognizeCaptureLines:async()=>{if(failOcr)throw Error('OCR');calls.push(['ocr']);return ocrText.split('\n').map(text=>({text}));}},
   '@/src/platform/worklog-api':{
    saveWorklog:async(token,text,options)=>{calls.push(['save',token,text,options]);const calendar=!review&&options.type!=='할 일';if(!remote.has(options.clientRequestId)){remote.set(options.clientRequestId,{pageId:remote.size===0?'record-a':`record-${remote.size+1}`,scheduleCreated:calendar,scheduleId:calendar?sid:undefined});if(options.type==='할 일')details={title:text,dueDate:options.dueDate,dueTime:''};}if(timeout){timeout=false;throw Error('connection lost after commit');}return remote.get(options.clientRequestId);},
    readWorklogDetails:async()=>({...details}),
@@ -233,7 +233,7 @@ test('production fresh inbox recognizes a QA-cancelled server receipt and preser
 test('capture save receipt cannot announce an appointment without the canonical schedule ID', () => {
   const screen = readFileSync('mobile/app/capture.tsx', 'utf8');
   assert.match(screen, /const confirmedSchedule = Boolean\(visible\?\.saved\?\.scheduleCreated && visible\?\.saved\?\.scheduleId\?\.trim\(\)\)/);
-  assert.match(screen, /confirmedSchedule \? '일정을 저장했습니다\.' : deadlineTask \? '할 일을 저장했습니다\.' : '확인 필요 기록으로 저장했습니다\.'/);
+  assert.match(screen, /confirmedSchedule \? '일정을 저장했습니다\.' : deadlineTask \? '할 일을 저장했습니다\.' : savedNote \? '메모를 저장했습니다\.' : '확인 필요 기록으로 저장했습니다\.'/);
   assert.match(screen, /deadlineTask && !confirmedSchedule && savedDate \? `기한 \$\{savedDate\}`/);
 });
 

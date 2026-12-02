@@ -39,11 +39,17 @@ export function createSupabaseWorkspaceContextResolver({ supabaseUrl, publishabl
     return data;
   }
 
+  async function verifyUser(accessToken, options = {}) {
+    const user = await request("/auth/v1/user", accessToken, options);
+    const userId = String(user?.id || "").trim();
+    if (!userId) throw resolverError("SUPABASE_WORKSPACE_USER_INVALID", "Platform 사용자 정보가 올바르지 않습니다.");
+    return userId;
+  }
+
   return Object.freeze({
+    verifyUser,
     async resolve(accessToken) {
-      const user = await request("/auth/v1/user", accessToken);
-      const userId = String(user?.id || "").trim();
-      if (!userId) throw resolverError("SUPABASE_WORKSPACE_USER_INVALID", "Platform 사용자 정보가 올바르지 않습니다.");
+      const userId = await verifyUser(accessToken);
       const result = await request("/rest/v1/rpc/bootstrap_personal_workspace", accessToken, {
         method: "POST", headers: { "content-type": "application/json" }, body: "{}",
       });

@@ -120,7 +120,7 @@ function mailDeadline(lines, review) {
   const sentDate = sent && checkedDateKey(+sent[1], +sent[2], +sent[3], sent[4]);
   const dates = [...deadlines, ...(subjectDue ? [subjectDue] : [])].map(match => mailDueDate(match, sentDate));
   if (!deadlines.length || dates.some(date => !date || date !== dates[0])) {
-    return review('ambiguous_mail_deadline', { title });
+    return review('ambiguous_mail_deadline', { title, reviewDates: [...new Set(dates.filter(Boolean))].sort().slice(0, 4) });
   }
 
   const followUp = current.some(line => /(?:회신|제출)\s*방법\s*:\s*첨부된\s*엑셀\s*파일\s*형식\s*그대로\s*회신/.test(line))
@@ -292,12 +292,18 @@ export function captureScheduleInput(ocr, now = new Date().toISOString()) {
   const description = (relevant || '날짜와 약속 내용을 확인해주세요.').slice(0, 200);
   const review = (reason, hint) => ({ kind: 'review', title: hint?.title || description.slice(0, 140), date: '', time: '', description: hint?.description || description, reason,
     ...(hint && (hint.date || hint.time) ? { reviewHint: { date: hint.date || '', time: hint.time || '' } } : {}),
+    ...(hint?.reviewDates?.length ? { reviewDates: hint.reviewDates } : {}),
     // Dates stay in a non-parsed existing followUp field, never in transcript.
     reviewContentTitle: true, transcript: '캡처 일정 확인 필요', status: '확인필요', followUp: hint?.description || description });
   if (!clean.length) throw new Error('CAPTURE_NO_TEXT');
   const structured = mailDeadline(clean, (reason, hint) => review(reason, { ...hint, description: '메일의 회신·제출 기한을 확인해주세요.' }))
     || structuredEvent(clean, now, review) || confirmedBookingCard(clean, now, review);
   if (structured) return structured;
+  const memo = clean.length === 1 && clean[0].match(/^(?:메모|참고)\s*[:：]\s*(.{2,140})$/)?.[1];
+  if (memo && !countKoreanDateSignals(memo) && !countKoreanTimeSignals(memo)) {
+    return { kind: 'note', title: memo, date: '', time: '', description: '', reason: 'explicit_note',
+      transcript: memo, status: '진행중', followUp: '' };
+  }
   if (lines.some(line => CHAT_CLOCK.test(line))) {
     const conversation = headers.length === 1 ? chatBody(clean.slice(clean.indexOf(headers[0]) + 1)) : body;
     const pickup = confirmedPickup(conversation, headers, now, review);

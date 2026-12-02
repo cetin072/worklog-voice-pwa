@@ -42,12 +42,13 @@ export function createCaptureInbox(storage: Storage, newRegistrationId?: () => s
       const nonce = newRegistrationId?.();
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(nonce || '')) throw new Error('CAPTURE_REGISTRATION_ID_UNAVAILABLE');
       const restartDetails = old.details || { title: old.decision.title, dueDate: old.decision.date, dueTime: old.decision.time };
-      const restartTask = old.decision.kind === 'task' && !restartDetails.dueTime;
+      const restartPlain = !restartDetails.dueTime && (old.decision.kind === 'task'
+        || (old.decision.kind === 'note' && !restartDetails.dueDate));
       const next: CaptureEntry = { hash, owner, uri: old.uri, requestId: `capture-${hash}-r${nonce}`, recordedAt: new Date().toISOString(),
-        decision: restartTask
+        decision: restartPlain
           ? { ...old.decision, title: restartDetails.title, transcript: restartDetails.title, date: restartDetails.dueDate }
           : { ...old.decision, transcript: '캡처 일정 확인 필요', status: '확인필요' },
-        ...(restartTask ? {} : { restartDetails }) };
+        ...(restartPlain ? {} : { restartDetails }) };
       rows[index] = next; await storage.setItem(key, JSON.stringify(rows)); return next;
     }); },
     put(entry: CaptureEntry) { return serial(async () => {
