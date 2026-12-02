@@ -1,5 +1,4 @@
 import * as Crypto from 'expo-crypto';
-import { captureScheduleInput } from '../../../../netlify/shared/capture-schedule-input.mjs';
 import { secureSessionStorage } from '@/src/platform/secure-storage';
 import { saveWorklog, readWorklogDetails, updateWorklogDetails, deleteWorklog } from '@/src/platform/worklog-api';
 import { getFreshAccessToken } from '@/src/platform/authenticated-access';
@@ -8,7 +7,8 @@ import { synchronizeSavedScheduleReminders, synchronizeEditedWorklogReminder, ca
 import { reminderSessionEpoch } from '@/src/features/schedule/schedule-reminder-snapshot';
 import { readOwnedReminderSnapshots } from '@/src/features/schedule/schedule-reminder-snapshot';
 import { findWorklogReminder } from '@/src/features/schedule/worklog-reminder-adapter';
-import { recognizeCapture } from './capture-ocr';
+import { recognizeCaptureLines } from './capture-ocr';
+import { interpretCapture } from './capture-interpretation';
 import { removeCaptureImage } from './capture-files';
 import { createCaptureInbox, type CaptureEntry } from './capture-inbox';
 
@@ -54,8 +54,9 @@ export function processCapture(entry: CaptureEntry, client: PlatformSupabaseClie
     if (entry.undone) return entry;
     if (!entry.decision) {
       if (!entry.uri) throw new Error('CAPTURE_IMAGE_MISSING');
-      const text = await recognizeCapture(entry.uri);
-      entry = { ...entry, decision: captureScheduleInput(text) };
+      const lines = await recognizeCaptureLines(entry.uri);
+      if (!lines.some(line => line.text.trim())) throw new Error('CAPTURE_NO_TEXT');
+      entry = { ...entry, decision: await interpretCapture(lines, await captureToken(client, owner)) };
       await current(); await captureInbox.put(entry);
     }
     if (!entry.saved) {
@@ -63,7 +64,10 @@ export function processCapture(entry: CaptureEntry, client: PlatformSupabaseClie
       await current();
       const result = await saveWorklog(await captureToken(client, owner), decision.transcript, {
         sourceType: 'capture', clientRequestId: entry.requestId, recordedAt: entry.recordedAt, status: decision.status, followUp: decision.followUp,
-        ...(decision.reason === 'labeled_event' ? { type: '회의·통화', dueDate: decision.date, dueTime: decision.time } : {}),
+        ...(decision.kind === 'task' && !entry.restartDetails
+          ? { type: '할 일', dueDate: decision.date, dueTime: '' }
+          : decision.kind === 'note' && !entry.restartDetails ? { type: '아이디어' }
+          : decision.reason === 'labeled_event' ? { type: '회의·통화', dueDate: decision.date, dueTime: decision.time } : {}),
       });
       const id = result.dataCoreWorkRecordId || result.pageId;
       if (!id) throw new Error('CAPTURE_SAVE_UNCONFIRMED');
