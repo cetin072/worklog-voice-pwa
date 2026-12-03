@@ -9,6 +9,12 @@ export type PatchNoteEntry = {
 // Keep only changes that are already merged to main. Development-only notes live in .patch-notes/.
 export const MOBILE_PATCH_NOTES: PatchNoteEntry[] = [
   {
+    date: '2026-12-03',
+    title: '확인이 필요했던 캡처 다시 읽기',
+    summary: '같은 캡처를 다시 보내면 최신 규칙으로 읽은 기한이나 일정을 기존 기록에 적용할 수 있습니다.',
+    items: ['메일 발송일의 년·월 문자가 일부 깨져도 날짜와 요일이 맞으면 회신 기한을 확인합니다.'],
+  },
+  {
     date: '2026-12-01',
     title: '정기지출 전날 알림',
     summary: '결제 전날 오전 9시에 어떤 서비스의 정기지출일인지 알려드립니다.',

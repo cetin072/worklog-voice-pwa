@@ -19,7 +19,7 @@ function harness({ocrText='2099년 11월 3일 오후 3시 회사에서 회의',r
   assert.equal(table,'work_records');let id;
   const query={select:()=>query,eq:(field,value)=>{if(field==='id')id=value;return query;},single:async()=>({data:{id,created_by_user_id:'alice',status:cancelledRows.has(id)?'cancelled':'needs_review'}})};return query;
  }};
- let nonce=0;
+ let nonce=0, imageCopy=0;
  const modules={
   'expo-crypto':{randomUUID:()=>`aaaaaaaa-aaaa-4aaa-8aaa-${String(++nonce).padStart(12,'0')}`},
   './capture-interpretation':{interpretCapture:async lines=>captureScheduleInput(lines.map(line=>line.text).join('\n'))},
@@ -37,13 +37,13 @@ function harness({ocrText='2099년 11월 3일 오후 3시 회사에서 회의',r
   },
   '@/src/features/schedule/schedule-reminder-post-save':{
    synchronizeSavedScheduleReminders:async result=>{calls.push(['reminders',result]);if(failReminder)throw Error('permission');},
-   synchronizeEditedWorklogReminder:async(_c,input)=>{calls.push(['edit-reminders',input]);if(failEditReminder)throw Error('alarm permission denied');return linkAfterEdit?'created':'linked';},
+   synchronizeEditedWorklogReminder:async(_c,input)=>{calls.push(['edit-reminders',input]);if(failEditReminder)throw Error('alarm permission denied');return !input.dueTime?'no-time':linkAfterEdit?'created':'linked';},
    cancelSavedScheduleReminders:async ids=>{calls.push(['cancel-reminders',ids]);if(failCancelReminder)throw Error('native reminder cleanup failed');},
   },
  };
  const exports={};const code=ts.transpileModule(readFileSync('mobile/src/features/capture/capture-runtime.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  vm.runInNewContext(code,{exports,require:n=>{assert.ok(modules[n],n);return modules[n];}});
- return{clearLocalInbox:()=>map.clear(),setDetails:value=>details=value,api:exports,client,calls,remote,owner:()=>actor,setTimeout:()=>timeout=true,failOcr:()=>failOcr=true,switchToken:()=>switchToken=true,failReminder:()=>failReminder=true,failEdit:()=>failEdit=true,setEditFailure:value=>failEdit=value,failEditReminder:()=>failEditReminder=true,failCancelReminder:()=>failCancelReminder=true,staleLink:()=>staleLink=true,receive:()=>exports.captureInbox.receive({hash:'a'.repeat(64),uri:'file:///private/capture'},'alice')};
+ return{clearLocalInbox:()=>map.clear(),setDetails:value=>details=value,api:exports,client,calls,remote,owner:()=>actor,setTimeout:()=>timeout=true,failOcr:()=>failOcr=true,switchToken:()=>switchToken=true,failReminder:()=>failReminder=true,failEdit:()=>failEdit=true,setEditFailure:value=>failEdit=value,failEditReminder:()=>failEditReminder=true,failCancelReminder:()=>failCancelReminder=true,staleLink:()=>staleLink=true,setOcrText:value=>ocrText=value,receive:()=>exports.captureInbox.receive({hash:'a'.repeat(64),uri:`file:///private/capture-${++imageCopy}`},'alice')};
 }
 test('automatic save has no confirmation; two overlapping runs share the persisted receipt',async()=>{
  const h=harness(),entry=await h.receive();const [a,b]=await Promise.all([h.api.processCapture(entry,h.client,'alice'),h.api.processCapture(entry,h.client,'alice')]);
@@ -85,6 +85,62 @@ test('mail capture and explicit re-registration keep the verified due date witho
  assert.equal(resumed.saved.scheduleCreated, false);
  assert.equal(h.calls.filter(call => call[0] === 'ocr').length, 1);
  assert.equal(h.calls.filter(call => call[0] === 'reminders' || call[0] === 'edit').length, 0);
+});
+
+for (const { kind, ocr, date, time } of [
+  { kind: 'task', ocr: '예시 명단 제출 요청 (12/4(금)까지)\n보낸사람 담당자\n받는사람 예시 사용자\n2026년 12월 2일(수) 오후 4:33\n회신 기한: 12월 4일(금)까지', date: '2026-12-04', time: '' },
+  { kind: 'schedule', ocr: '[Web발신]\n예약날짜:2099년 12월 7일\n예약시간:09시30분\n★변경/취소 요청은 콜센터로 꼭\n연락바랍니다.', date: '2099-12-07', time: '09:30' },
+]) {
+  test(`a shared ${kind} capture is read again and updates its original record`, async () => {
+    const h = harness({ ocrText: '날짜 확인을 부탁드립니다', review: true, linkAfterEdit: true });
+    const saved = await h.api.processCapture(await h.receive(), h.client, 'alice');
+    assert.equal(saved.decision.kind, 'review');
+    assert.equal(saved.uri, undefined);
+
+    h.setOcrText(ocr);
+    const shared = await h.receive();
+    assert.equal(shared.requestId, saved.requestId);
+    assert.equal(shared.uri, 'file:///private/capture-2');
+    const [suggested] = await Promise.all([
+      h.api.processCapture(shared, h.client, 'alice'), h.api.processCapture(shared, h.client, 'alice'),
+    ]);
+    assert.equal(h.calls.filter(call => call[0] === 'ocr').length, 2);
+    assert.equal(suggested.saved.pageId, saved.saved.pageId);
+    assert.equal(suggested.details.dueDate, '');
+    assert.equal(suggested.suggestion.kind, kind);
+    assert.equal(suggested.suggestion.date, date);
+    assert.equal(suggested.suggestion.time, time);
+    assert.equal(suggested.uri, undefined);
+
+    const { entry: applied } = await h.api.applyCaptureSuggestion(h.client, suggested);
+    assert.equal(h.remote.size, 1);
+    assert.equal(h.calls.filter(call => call[0] === 'save').length, 1);
+    assert.equal(applied.saved.pageId, saved.saved.pageId);
+    assert.equal(applied.decision.kind, kind);
+    assert.equal(applied.details.dueDate, date);
+    assert.equal(applied.details.dueTime, time);
+    assert.equal(applied.saved.scheduleCreated, kind === 'schedule');
+    assert.equal(applied.suggestion, undefined);
+    const write = h.calls.filter(call => call[0] === 'edit').at(-1)[2];
+    assert.equal(write.pageId, saved.saved.pageId);
+    assert.equal(write.actionKind, kind === 'task' ? 'task' : undefined);
+    assert.equal((await h.receive()).uri, undefined, 'a resolved capture still deduplicates');
+  });
+}
+
+test('an accepted capture suggestion cannot replace a newer date or a cancelled record', async () => {
+  const h = harness({ ocrText: '날짜 확인을 부탁드립니다', review: true, linkAfterEdit: true });
+  await h.api.processCapture(await h.receive(), h.client, 'alice');
+  h.setOcrText('예약날짜:2099년 12월 7일\n예약시간:09시30분');
+  const suggested = await h.api.processCapture(await h.receive(), h.client, 'alice');
+  const writes = () => h.calls.filter(call => call[0] === 'edit').length;
+  const before = writes();
+  h.setDetails({ title: '직접 변경한 예약', dueDate: '2099-12-08', dueTime: '14:00' });
+  await assert.rejects(h.api.applyCaptureSuggestion(h.client, suggested), /이미 다른 날짜/);
+  assert.equal(writes(), before);
+  await h.api.undoCapture(h.client, suggested);
+  await assert.rejects(h.api.applyCaptureSuggestion(h.client, suggested), /기록 상태가 바뀌었습니다/);
+  assert.equal(writes(), before);
 });
 test('the reported relative-date capture is a saved undated review, and editing resolves canonical schedule status',async()=>{
  const h=harness({ocrText:'오늘 오후 13시 담당자 거래처 방문',review:true,linkAfterEdit:true}),changes=[];

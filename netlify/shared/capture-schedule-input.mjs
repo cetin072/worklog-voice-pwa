@@ -1,5 +1,6 @@
 import { parseKoreanDateExpression, countKoreanDateSignals, parseKoreanTimeExpression, countKoreanTimeSignals } from './korean-date-core.mjs';
 import { extractScheduleFromText } from './schedule-extract.mjs';
+import { matchCaptureMailSentDate } from './capture-evidence.mjs';
 
 const EVENT = /회의|미팅|약속|면담|상담|방문|만나|교육|행사|예약|식사|출발|도착/;
 const CHANGE = /취소|변경|연기|미뤄|미루|안\s*만나|없던\s*일|안\s*하기|하지\s*(?:말|않)|없(?:어|습|음)|안\s*(?:해|하|가|갈|할)|못\s*(?:가|해|하)|완료|끝났|아니고|대신|어때|어떨|할까|가능|괜찮|\?|？/;
@@ -113,7 +114,6 @@ function reservationClock(value) {
 
 const MAIL_SENDER = /^보낸\s*사람(?=\s|[:：]|$)/;
 const MAIL_RECIPIENT = /^받는\s*사람(?=\s|[:：]|$)/;
-const MAIL_SENT_DATE = /^(20\d{2})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일(?:\s*\(([월화수목금토일])(?:요일)?\))?(?=\s|$)/;
 const MAIL_DUE_LABEL = /^(?:[•●▪■※*·\-]\s*)?(?:회신|제출|접수|신청|응답|회답)\s*(?:기한|마감)\s*[:：]?\s*/;
 const MAIL_DUE_DATE = String.raw`(?:(20\d{2})\s*[년./-]\s*)?(\d{1,2})\s*[월./-]\s*(\d{1,2})\s*(?:일|\.)?\s*(?:\(\s*([월화수목금토일])(?:요일)?\s*\))?`;
 const MAIL_SUBJECT_DUE = new RegExp(String.raw`\s*\(\s*${MAIL_DUE_DATE}\s*까지\s*\)\s*$`);
@@ -149,7 +149,7 @@ function mailDeadline(lines, review) {
   });
   if (!subjectDue && !deadlines.length) return null;
 
-  const sent = current.slice(0, 9).map(line => MAIL_SENT_DATE.exec(line)).find(Boolean);
+  const sent = current.slice(0, 9).map(matchCaptureMailSentDate).find(Boolean);
   const sentDate = sent && checkedDateKey(+sent[1], +sent[2], +sent[3], sent[4]);
   const dates = [...deadlines, ...(subjectDue ? [subjectDue] : [])].map(match => mailDueDate(match, sentDate));
   if (!deadlines.length || dates.some(date => !date || date !== dates[0])) {

@@ -9,14 +9,14 @@ import { usePlatform } from '@/src/providers/platform-provider';
 import { getFreshAccessToken } from '@/src/platform/authenticated-access';
 
 import { WorkRecordEditSheet } from '@/src/features/work/work-record-edit-sheet';
-import { captureInbox, processCapture, readWorklogDetails, editCapture, undoCapture, restartCapture } from '@/src/features/capture/capture-runtime';
+import { captureInbox, processCapture, readWorklogDetails, editCapture, undoCapture, restartCapture, applyCaptureSuggestion } from '@/src/features/capture/capture-runtime';
 import type { CaptureEntry } from '@/src/features/capture/capture-inbox';
 
 export default function CaptureScreen() {
   const styles = useThemeStyles(themedStyles);
   const { session, client } = usePlatform();
   const owner = session?.user.id || null;
-  const { hash, error: incomingError } = useLocalSearchParams<{ hash?: string; error?: string }>();
+  const { hash, shareAttempt, error: incomingError } = useLocalSearchParams<{ hash?: string; shareAttempt?: string; error?: string }>();
   const router = useRouter(); const insets = useSafeAreaInsets();
   const [entry, setEntry] = useState<CaptureEntry | null>(null);
   const [busy, setBusy] = useState(false); const [error, setError] = useState('');
@@ -29,11 +29,9 @@ export default function CaptureScreen() {
     const current = ++epoch.current; setBusy(true);setError('');
     try {
       if (incomingError) throw new Error('CAPTURE_RECEIVE_FAILED');
-      let next = hash ? await captureInbox.get(hash, owner) : await captureInbox.pending(owner);
-      if (!next && hash && owner) {
-        const anonymous = await captureInbox.get(hash, null);
-        if (anonymous) next = await captureInbox.claim(hash, owner);
-      }
+      let next = hash && owner && await captureInbox.get(hash, null)
+        ? await captureInbox.claim(hash, owner)
+        : hash ? await captureInbox.get(hash, owner) : await captureInbox.pending(owner);
       if (!next && !owner) next = hash ? await captureInbox.get(hash, null) : await captureInbox.pending(null);
       if (!next) throw new Error('공유한 이미지가 준비되지 않았습니다. 이미지 한 장을 다시 공유해주세요.');
       if (current !== epoch.current) return;
@@ -55,7 +53,7 @@ export default function CaptureScreen() {
           : '자동 저장을 마치지 못했습니다. 로그인·네트워크를 확인하고 다시 시도해주세요.');
     } finally { if (current === epoch.current) setBusy(false); }
   }, [hash, owner, client, incomingError]);
-  useEffect(() => { setEntry(null);setEditing(false);void receive();return () => { epoch.current++; }; }, [receive]);
+  useEffect(() => { setEntry(null);setEditing(false);void receive();return () => { epoch.current++; }; }, [receive, shareAttempt]);
   const visible = entry && entry.owner === owner && (!hash || entry.hash === hash) ? entry : null;
   const id = visible?.saved?.dataCoreWorkRecordId || visible?.saved?.pageId;
   const confirmedSchedule = Boolean(visible?.saved?.scheduleCreated && visible?.saved?.scheduleId?.trim());
@@ -97,6 +95,16 @@ export default function CaptureScreen() {
     } catch (e) { if (current === epoch.current) setEditError(e instanceof Error && /[가-힣]/.test(e.message) ? e.message : '수정을 저장하지 못했습니다. 입력은 유지됩니다. 연결을 확인하고 다시 시도해주세요.'); }
     finally { if (current === epoch.current) setBusy(false); }
   }
+  async function applySuggestion() {
+    if (!client || !visible?.suggestion || busy) return;
+    const current = ++epoch.current; setBusy(true);setError('');
+    try {
+      const { entry: updated } = await applyCaptureSuggestion(client, visible);
+      if (current === epoch.current) setEntry(updated);
+    } catch (e) {
+      if (current === epoch.current) setError(e instanceof Error && /[가-힣]/.test(e.message) ? e.message : '기존 기록에 적용하지 못했습니다. 다시 시도해주세요.');
+    } finally { if (current === epoch.current) setBusy(false); }
+  }
   async function undo() {
     if (!client || !visible || busy) return;
     const current = epoch.current; setBusy(true);setError('');
@@ -132,10 +140,14 @@ export default function CaptureScreen() {
       <Text accessibilityLiveRegion="polite" style={styles.title}>{visible.undone ? '등록을 취소했습니다.' : confirmedSchedule ? '일정을 저장했습니다.' : deadlineTask ? '할 일을 저장했습니다.' : savedNote ? '메모를 저장했습니다.' : '확인 필요 기록으로 저장했습니다.'}</Text>
       {visible.undone ? <><Text>{visible.details?.title || visible.decision?.title}</Text><Text>같은 캡처를 다시 등록할 수 있습니다.</Text><Button label="다시 등록" action={() => void registerAgain()} /></> : null}
       {!visible.undone ? <><Text style={styles.title}>{visible.details?.title || visible.decision?.title}</Text>{!savedNote ? <Text>{deadlineTask && !confirmedSchedule && savedDate ? `기한 ${savedDate}` : savedDate || '날짜 확인 필요'} {savedTime || ''}</Text> : null}{visible.decision?.description && visible.decision.description !== (visible.details?.title || visible.decision.title) ? <Text>{visible.decision.description}</Text> : null}
-        {!confirmedSchedule && !deadlineTask && !savedNote ? <Text>{savedDate ? '업무에 날짜를 저장했습니다. 홈에서 일정과 알림 상태를 확인할 수 있습니다.' : '업무로 보관했습니다. 날짜를 확인해 주세요.'}</Text> : null}
+        {!confirmedSchedule && !deadlineTask && !savedNote && !visible.suggestion ? <Text>{savedDate ? '업무에 날짜를 저장했습니다. 홈에서 일정과 알림 상태를 확인할 수 있습니다.' : '업무로 보관했습니다. 날짜를 확인해 주세요.'}</Text> : null}
+        {visible.suggestion && !savedDate ? <>
+          <Text accessibilityLiveRegion="polite">다시 읽은 {visible.suggestion.kind === 'task' ? '기한' : '일정'} {visible.suggestion.date} {visible.suggestion.time}</Text>
+          <Button primary label={visible.suggestion.kind === 'task' ? '기존 할 일에 기한 적용' : '기존 기록을 일정으로 저장'} action={() => void applySuggestion()} />
+        </> : null}
         {!confirmedSchedule && !visible.details?.dueDate && !visible.details?.dueTime && visible.decision?.reviewHint ? <Text>읽은 값: {[visible.decision.reviewHint.date, visible.decision.reviewHint.time].filter(Boolean).join(' ')}. 확인한 뒤 저장해주세요.</Text> : null}
         {!savedDate ? visible.decision?.reviewDates?.map(day => <Button key={day} label={`${day} 기한 확인`} action={() => void openEditor(day)} />) : null}
-        <Button primary label={savedDate || savedNote ? "내용 수정" : "날짜 수정"} action={() => void openEditor()} /><Button label="실행 취소" action={() => void undo()} /></> : null}
+        <Button primary={!visible.suggestion} label={savedDate || savedNote ? "내용 수정" : "날짜 수정"} action={() => void openEditor()} /><Button label="실행 취소" action={() => void undo()} /></> : null}
       {visible.reminderWarning ? <Text accessibilityLiveRegion="polite">{visible.reminderWarning}</Text> : null}
     </View> : null}
     {error ? <View style={styles.card}><Text accessibilityLiveRegion="polite">{error}</Text><Button primary label="다시 시도" action={() => void receive()} /><Button label="직접 입력" action={() => void leave(true)} /></View> : null}
