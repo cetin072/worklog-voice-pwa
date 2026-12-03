@@ -9,6 +9,10 @@ const normalized = s => s.replace(/(20\d{2})[.\/-]\s*(\d{1,2})[.\/-]\s*(\d{1,2})
 const EVENT_FIELD = /^(?:[^\p{L}\p{N}]+\s*|[\p{L}]{1,2}\s+)?((?:행사|교육|공연|세미나|포럼|회의)\s*(?:일시|시작(?:\s*(?:일시|시간))?)|예약\s*(?:일자?|날짜|시간)|방문\s*시간|등록\s*시간|(?:행사\s*)?장소|주소)\s*:\s*(.*)$/u;
 const EVENT_HEADING = /^[^:!?？]{2,100}(?:포럼|세미나|설명회|워크숍|컨퍼런스|박람회|회의|교육|공연|행사)(?:\s*20\d{2})?$/;
 const RESERVATION_HEADING = /^(?:\[)?([^\[\]:!?？]{2,100}예약\s*(?:안내|확인))(?:\])?$/;
+const RESERVATION_CHANGE_GUIDANCE = /^[^\p{L}\p{N}]*(?:예약\s*)?변경\s*(?:[/·]|및)\s*취소\s*(?:요청|문의)(?:은|는)?\s*(?:콜센터|고객센터)(?:로|에)\s*(?:꼭\s*)?(?:연락\s*(?:바랍니다|해주세요|해\s*주세요))?[.!]?$/u;
+const SMS_DATE_HEADER = /^(?:(20\d{2})\s*년\s*)?(\d{1,2})\s*월\s*(\d{1,2})\s*일\s*([월화수목금토일])요일$/;
+const SMS_SENT_CLOCK = /^(?:MMS\s+)?(?:오전|오후)\s*\d{1,2}\s*:\s*\d{2}$/i;
+const SMS_FOOTER = /^(?:MMS|SMS|입력할\s*수\s*없는\s*대화방입니다\.?)$/i;
 const START_VALUE = /^(20\d{2})년\s*(\d{1,2})월\s*(\d{1,2})일(?:\s*\(([월화수목금토일])(?:요일)?\))?\s+(.+)$/;
 const CLOCK = /\b(?:[01]?\d|2[0-3])\s*:\s*[0-5]\d\b/;
 const CHAT_DATE = /^20\d{2}\s*[년.\/-]\s*\d{1,2}\s*[월.\/-]\s*\d{1,2}\s*일?\.?(?:\s*[월화수목금토일]요일)?(?:\s*[>›»❯〉])?$/;
@@ -76,6 +80,35 @@ function checkedDateKey(year, month, day, weekday) {
   if (!Number.isFinite(+checked) || checked.toISOString().slice(0, 10) !== date
     || (weekday && '일월화수목금토일'[checked.getUTCDay()] !== weekday)) return null;
   return date;
+}
+
+function reservationDate(value, sentHeader, reference) {
+  const parts = BOOKING_DATE.exec(value);
+  if (!parts || parts[5] || !Number.isFinite(reference)) return null;
+  const [, year, month, day, weekday] = parts;
+  if (year) return checkedDateKey(+year, +month, +day, weekday);
+
+  const today = new Date(reference + 9 * 3600000).toISOString().slice(0, 10);
+  const currentYear = Number(today.slice(0, 4));
+  let anchor = today;
+  if (sentHeader) {
+    const [, sentYear, sentMonth, sentDay, sentWeekday] = sentHeader;
+    anchor = (sentYear ? [+sentYear] : [currentYear, currentYear - 1])
+      .map(candidate => checkedDateKey(candidate, +sentMonth, +sentDay, sentWeekday))
+      .find(key => key && key <= today);
+    if (!anchor) return null;
+  }
+
+  const anchorYear = Number(anchor.slice(0, 4));
+  // Infer a near-term year only for an explicit booking field. Rollover needs a message date.
+  return (sentHeader ? [anchorYear, anchorYear + 1] : [anchorYear])
+    .map(candidate => checkedDateKey(candidate, +month, +day, weekday))
+    .find(key => key && key >= anchor && Date.parse(key) - Date.parse(anchor) <= 90 * 86400000) || null;
+}
+
+function reservationClock(value) {
+  const digital = /^(\d{2})\s*시\s*(\d{2})\s*분$/.exec(value);
+  return parseCandidateClock(digital ? `${digital[1]}:${digital[2]}` : value);
 }
 
 const MAIL_SENDER = /^보낸\s*사람(?=\s|[:：]|$)/;
@@ -195,41 +228,49 @@ function structuredEvent(lines, now, review) {
   const reservationDates = fields.filter(({ label }) => /^(?:예약일자?|예약날짜)$/.test(label));
   const reservationTimes = fields.filter(({ label }) => /^(?:예약시간|방문시간)$/.test(label));
   const reservation = reservationDates.length > 0 || reservationTimes.length > 0;
-  if (reservation) {
-    if (starts.length || reservationDates.length !== 1 || reservationTimes.length !== 1) {
-      return review('ambiguous_date_or_time');
-    }
-    const [date] = reservationDates;
-    const [time] = reservationTimes;
-    starts.push({ index: Math.min(date.index, time.index), value: `${date.value} ${time.value}` });
+  if (!reservation && !starts.length) return null;
+  if (reservation ? starts.length || reservationDates.length !== 1 || reservationTimes.length !== 1 : starts.length !== 1) {
+    return review('ambiguous_date_or_time');
   }
-  if (!starts.length) return null;
   // Forms append a report prompt unrelated to the event's status.
-  const prose = lines.filter(line => !/^양식이\s*의심스러운가요\?\s*보고서$/.test(line)).join(' ');
+  const prose = lines.filter(line => !/^양식이\s*의심스러운가요\?\s*보고서$/.test(line)
+    && !(reservation && RESERVATION_CHANGE_GUIDANCE.test(line))).join(' ');
   if (CHANGE.test(prose)) return review('changed_or_multiple_conversations');
-  if (starts.length !== 1) return review('ambiguous_date_or_time');
-  const [start] = starts;
-  const relatedTimes = lines.filter((_, index) => !fieldLines.has(index)).join(' ');
+  const startIndex = reservation ? Math.min(reservationDates[0].index, reservationTimes[0].index) : starts[0].index;
+  const smsHeaders = reservation ? lines.filter(line => SMS_DATE_HEADER.test(line)) : [];
+  if (smsHeaders.length > 1 || (smsHeaders.length && lines.indexOf(smsHeaders[0]) >= startIndex)) return review('ambiguous_date_or_time');
+  const [smsHeader] = smsHeaders;
+  let relatedRows = lines.filter((line, index) => !fieldLines.has(index) && line !== smsHeader);
+  if (smsHeader) {
+    relatedRows = relatedRows.filter(line => !SMS_FOOTER.test(line));
+    // The SMS footer clock is message metadata. Other clock/date rows still signal ambiguity.
+    if (SMS_SENT_CLOCK.test(relatedRows.at(-1) || '') && lines.lastIndexOf(relatedRows.at(-1)) > Math.max(...fieldLines)) {
+      relatedRows.pop();
+    }
+  }
+  const relatedTimes = relatedRows.join(' ');
   const registration = fields.filter(({ label }) => label === '등록시간');
   const clockOnly = /^(?:[01]?\d|2[0-3])\s*:\s*[0-5]\d\s*(?:부터)?$/;
   if (registration.length > 1 || registration.some(({ value }) => !clockOnly.test(value)) ||
     countKoreanDateSignals(normalized(relatedTimes), { policy: 'journal' }) || countKoreanTimeSignals(relatedTimes) || CLOCK.test(relatedTimes)) {
     return review('ambiguous_date_or_time');
   }
-  const headings = lines.slice(0, start.index).filter((_, index) => !fieldLines.has(index));
+  const headings = lines.slice(0, startIndex).filter((_, index) => !fieldLines.has(index));
   const title = reservation
-    ? headings.map(line => RESERVATION_HEADING.exec(line)?.[1].trim()).findLast(Boolean)
+    ? headings.map(line => RESERVATION_HEADING.exec(line)?.[1].trim()).findLast(Boolean) || '방문 예약'
     : headings.findLast(line => EVENT_HEADING.test(line));
-  const parts = normalized(start.value).match(START_VALUE);
-  if (!title || !parts) return review('ambiguous_date_or_time');
-  const [, year, month, day, weekday, clock] = parts;
-  const dateKey = checkedDateKey(+year, +month, +day, weekday);
+  const reference = Date.parse(now);
+  const parts = reservation ? null : normalized(starts[0].value).match(START_VALUE);
+  if (!title || (!reservation && !parts)) return review('ambiguous_date_or_time');
+  const dateKey = reservation
+    ? reservationDate(reservationDates[0].value, smsHeader && SMS_DATE_HEADER.exec(smsHeader), reference)
+    : checkedDateKey(+parts[1], +parts[2], +parts[3], parts[4]);
   if (!dateKey) return review('invalid_calendar_date');
-  const time = parseCandidateClock(clock);
-  if (!time) return review('ambiguous_time');
+  const time = reservation ? reservationClock(reservationTimes[0].value) : parseCandidateClock(parts[5]);
+  if (!time) return review('ambiguous_time', { title, date: dateKey });
   const hhmm = formatClock(time);
   const startsAt = `${dateKey}T${hhmm}:00+09:00`;
-  if (!Number.isFinite(Date.parse(now)) || Date.parse(startsAt) <= Date.parse(now)) return review('past_event');
+  if (!Number.isFinite(reference) || Date.parse(startsAt) <= reference) return review('past_event');
   const venue = fields.find(({ label }) => label.endsWith('장소'))?.value;
   const address = fields.find(({ label }) => label === '주소')?.value;
   const description = [venue, address && `주소: ${address}`, registration[0] && `등록 ${registration[0].value}`].filter(Boolean).join(' · ').slice(0, 200);
