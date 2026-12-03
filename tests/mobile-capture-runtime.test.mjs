@@ -7,6 +7,7 @@ import { captureScheduleInput } from '../netlify/shared/capture-schedule-input.m
 import { classifyWorklogAction } from '../netlify/shared/action-engine-v1.mjs';
 import { worklogSchedule } from '../netlify/shared/manual-worklog-schedule.mjs';
 import { quickWorklogSchedule } from '../netlify/shared/worklog-data-core-adapter.mjs';
+import { isValidClientRequestId } from '../netlify/shared/core-logic.mjs';
 register('./helpers/mobile-ts-loader.mjs',import.meta.url);
 const {createCaptureInbox}=await import('../mobile/src/features/capture/capture-inbox.ts');
 const ts=createRequire(new URL('../mobile/package.json',import.meta.url))('typescript');
@@ -30,7 +31,7 @@ function harness({ocrText='2099년 11월 3일 오후 3시 회사에서 회의',r
   './capture-files':{removeCaptureImage:async uri=>calls.push(['remove',uri])},
   './capture-ocr':{recognizeCaptureLines:async()=>{if(failOcr)throw Error('OCR');calls.push(['ocr']);return ocrText.split('\n').map(text=>({text}));}},
   '@/src/platform/worklog-api':{
-   saveWorklog:async(token,text,options)=>{calls.push(['save',token,text,options]);const calendar=!review&&options.type!=='할 일';if(!remote.has(options.clientRequestId)){remote.set(options.clientRequestId,{pageId:remote.size===0?'record-a':`record-${remote.size+1}`,scheduleCreated:calendar,scheduleId:calendar?sid:undefined});if(options.type==='할 일')details={title:text,dueDate:options.dueDate,dueTime:''};}if(timeout){timeout=false;throw Error('connection lost after commit');}return remote.get(options.clientRequestId);},
+   saveWorklog:async(token,text,options)=>{assert.ok(isValidClientRequestId(options.clientRequestId),'the production API accepts the request ID');calls.push(['save',token,text,options]);const calendar=(!review||options.type==='회의·통화')&&options.type!=='할 일';if(!remote.has(options.clientRequestId)){remote.set(options.clientRequestId,{pageId:remote.size===0?'record-a':`record-${remote.size+1}`,scheduleCreated:calendar,scheduleId:calendar?sid:undefined});if(options.type==='할 일')details={title:text,dueDate:options.dueDate,dueTime:''};}if(timeout){timeout=false;throw Error('connection lost after commit');}return remote.get(options.clientRequestId);},
    readWorklogDetails:async()=>({...details}),
    updateWorklogDetails:async(token,input)=>{calls.push(['edit',token,input]);if(failEdit)throw Error('서버에서 수정을 저장하지 못했습니다.');details={title:input.title,dueDate:input.dueDate,dueTime:input.dueTime};return{title:input.title,schedule:linkAfterEdit?null:{id:sid,status:'confirmed'}};},
    deleteWorklog:async(_client,id)=>{calls.push(['delete',id]);cancelledRows.add(id);return{cancelledScheduleIds:[sid]};},
@@ -267,6 +268,25 @@ test('restart save response loss and edit failure resume the new request without
  assert.equal(h.remote.size,2);assert.equal(result.requestId,pending.requestId);assert.equal(result.restartDetails,undefined);
  const retries=h.calls.filter(c=>c[0]==='save').slice(1);assert.equal(retries[0][3].clientRequestId,retries[1][3].clientRequestId);
 });
+
+test('re-sharing a cancelled unresolved capture reads the new image during explicit registration', async () => {
+  const h = harness({ ocrText: '날짜 확인을 부탁드립니다', review: true });
+  const saved = await h.api.processCapture(await h.receive(), h.client, 'alice');
+  const cancelled = await h.api.undoCapture(h.client, saved);
+  h.setOcrText('예약날짜:2099년 12월 7일\n예약시간:09시30분');
+  const shared = await h.api.processCapture(await h.receive(), h.client, 'alice');
+  assert.equal(shared.undone, true);
+  assert.equal(shared.saved.pageId, cancelled.saved.pageId);
+  assert.equal(h.calls.filter(call => call[0] === 'save').length, 1);
+  const pending = await h.api.restartCapture(h.client, shared);
+  assert.ok(pending.uri);
+  const result = await h.api.processCapture(pending, h.client, 'alice');
+  assert.equal(result.decision.kind, 'schedule');
+  assert.equal(result.decision.time, '09:30');
+  assert.equal(result.saved.scheduleCreated, true);
+  assert.equal(h.calls.filter(call => call[0] === 'ocr').length, 2);
+  assert.equal(h.remote.size, 2);
+});
 test('account changes cannot explicitly restart another owner capture',async()=>{
  const h=harness({review:true}),entry=await h.api.processCapture(await h.receive(),h.client,'alice');const cancelled=await h.api.undoCapture(h.client,entry);h.switchToken();
  await assert.rejects(h.api.restartCapture(h.client,cancelled),/CAPTURE_ACCOUNT_CHANGED/);assert.equal((await h.api.captureInbox.get(entry.hash,'alice')).undone,true);
@@ -290,7 +310,7 @@ test('capture save receipt cannot announce an appointment without the canonical 
   const screen = readFileSync('mobile/app/capture.tsx', 'utf8');
   assert.match(screen, /const confirmedSchedule = Boolean\(visible\?\.saved\?\.scheduleCreated && visible\?\.saved\?\.scheduleId\?\.trim\(\)\)/);
   assert.match(screen, /confirmedSchedule \? '일정을 저장했습니다\.' : deadlineTask \? '할 일을 저장했습니다\.' : savedNote \? '메모를 저장했습니다\.' : '확인 필요 기록으로 저장했습니다\.'/);
-  assert.match(screen, /deadlineTask && !confirmedSchedule && savedDate \? `기한 \$\{savedDate\}`/);
+  assert.match(screen, /availableDate \? '확인 가능일' : '기한'/);
 });
 
 test('capture distinguishes an uncertain server receipt from an image/OCR failure without requesting another insertion', () => {
