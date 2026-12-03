@@ -50,22 +50,24 @@ test('the Work input strip shows named actions and leaves the recorder in place 
     '@/src/features/voice/quick-voice-layout': { QUICK_VOICE_LAYOUT },
   });
   const props = {
-    embedded: true, quickVoice: { draftScope: '' }, navigationGuard: guard, freezeQuickVoiceTimer: true,
+    expanded: false, onExpand: open => { props.expanded = open; }, embedded: true, quickVoice: { draftScope: '' }, navigationGuard: guard, freezeQuickVoiceTimer: true,
     onOpenWorklogInput: () => calls.push('input'),
     renderPhotoAction: disabled => ({ type: 'Photo', props: { disabled } }),
   };
   const render = () => h.render(props);
   const action = label => nativeNodes(render()).find(node => node.props?.accessibilityLabel === label);
   try {
-    assert.equal(render().props.style.position, undefined);
+    assert.equal(action('음성 기록 시작'), undefined);
+    action('기록 메뉴 열기').props.onPress();
+    assert.deepEqual(calls, []);
     assert.equal(nativeWords(action('업무 직접 입력 열기')).trim(), '직접 입력');
     assert.equal(action('회의 녹음 열기'), undefined);
     action('업무 직접 입력 열기').props.onPress();
     action('음성 기록 시작').props.onPress();
     await h.effects();
     assert.equal(guard.current, true);
-    assert.match(nativeWords(action('음성 기록 종료 후 바로 저장')), /녹음 끝내기/);
-    assert.equal(nativeNodes(render()).find(node => node.type === 'Photo').props.disabled, true);
+    assert.match(nativeWords(action('음성 기록 종료 후 바로 저장')), /끝내고 저장/);
+    assert.equal(nativeNodes(render()).find(node => node.type === 'Photo'), undefined);
     action('녹음 취소').props.onPress();
     await h.effects();
     assert.equal(guard.current, false);

@@ -66,11 +66,11 @@ test('Quick voice memo uses a shared input footer and auto-saves a valid STT tra
   assert.match(recorderSource, /기록을 편집해 수정/);
   assert.match(recorderSource, /업무 저장 완료/);
   assert.match(recorderSource, /업무 직접 입력 열기/);
-  assert.match(homeSource, /quickVoiceFooter: \{ flexShrink: 0/);
+  assert.match(homeSource, /quickVoiceFooter: \{ position: 'absolute'/);
   assert.match(homeSource, /pointerEvents="box-none"/);
-  assert.match(homeSource, /quickVoiceFooter: \{ flexShrink: 0/);
+  assert.match(homeSource, /quickVoiceFooter: \{ position: 'absolute'/);
   assert.match(homeSource, /<\/ScrollView>[\s\S]*styles\.quickVoiceFooter[\s\S]*VoiceRecorderCard mode="quick"/);
-  assert.match(recorderSource, /return <View pointerEvents="box-none" style=\{embedded \? styles\.embeddedDock : \[styles\.quickDock,/);
+  assert.match(recorderSource, /return <View pointerEvents="box-none" style=\{embedded \? \[styles\.embeddedDock/);
   assert.match(homeSource, /prepareQuickVoiceWhisperProvider/);
   assert.match(homeSource, /saveWorklog: androidTouchSmoke \? async \(\) => \(\{\}\) : async \(transcript, options\)/);
   assert.match(homeSource, /refreshBriefing/);
@@ -104,9 +104,9 @@ test('Meeting recorder is owned by an app-wide session instead of the meeting ca
 
 
 test('Home keeps Quick Voice in a shared footer below the scrollable content', () => {
-  assert.match(homeSource, /quickVoiceFooter: \{ flexShrink: 0/);
+  assert.match(homeSource, /quickVoiceFooter: \{ position: 'absolute'/);
   assert.match(homeSource, /pointerEvents="box-none"/);
-  assert.match(homeSource, /quickVoiceFooter: \{ flexShrink: 0/);
+  assert.match(homeSource, /quickVoiceFooter: \{ position: 'absolute'/);
   assert.match(homeSource, /<\/ScrollView>[\s\S]*styles\.quickVoiceFooter[\s\S]*VoiceRecorderCard mode="quick"/);
   assert.match(homeSource, /ANDROID_TOUCH_SMOKE_MODE/);
 });

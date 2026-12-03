@@ -490,6 +490,8 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
   const [policyExpanded, setPolicyExpanded] = useState(false);
   useEffect(() => { if (screen !== 'settings') setPolicyExpanded(false); }, [screen]);
   const quickVoiceNavigation = useRef(false);
+  const [captureExpanded, setCaptureExpanded] = useState(false);
+  const createWorkNote = useRef<(() => void) | null>(null);
   const scheduleEditEpoch = useRef(0);
   useEffect(() => () => { scheduleEditEpoch.current += 1; }, [screen]);
   function warnPendingVoice() {
@@ -498,6 +500,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
   function setScreen(next: AppScreen) {
     if (next === 'taejang' && !canOpenTaejang) return;
     if (next !== screen && quickVoiceNavigation.current) { warnPendingVoice(); return; }
+    setCaptureExpanded(false);
     applyScreen(next);
   }
   const [personalCalendarOpen, setPersonalCalendarOpen] = useState(false);
@@ -645,6 +648,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       if (quickVoiceNavigation.current) { warnPendingVoice(); return true; }
+      if (captureExpanded) { setCaptureExpanded(false); return true; }
       if (screen === 'home') return false;
       if (screen === 'subscriptions') { setScreen(managementReturn); return true; }
       if (screen === 'meeting') { setScreen(meetingReturn); return true; }
@@ -655,7 +659,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
       return true;
     });
     return () => subscription.remove();
-  }, [screen, managementReturn, meetingReturn, taskReturn, journalReturn, searchReturn]);
+  }, [screen, managementReturn, meetingReturn, taskReturn, journalReturn, searchReturn, captureExpanded]);
   useEffect(() => {
     if (!session || !client) return;
     let alive = true;
@@ -1125,16 +1129,18 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
   }
 
   async function acknowledgeNote(note: BriefingNote) {
-    if (!session || !client || !note.pageId || noteBusyId) return;
+    if (!session || !client || !note.pageId || noteBusyId) return false;
     setNoteBusyId(note.pageId);
     clearMessage();
     try {
       await updateBriefingNoteState(await getFreshAccessToken(client), note.pageId, 'acknowledged');
       removeVisibleNote(note.pageId);
       setUndoNote({ pageId: note.pageId, title: note.title || '메모' });
-      await refreshBriefing();
+      void refreshBriefing();
+      return true;
     } catch (nextError) {
       showMessage(messageOf(nextError, '메모 확인 처리에 실패했습니다.'), 'error');
+      return false;
     } finally {
       setNoteBusyId(null);
     }
@@ -1461,7 +1467,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
   }
 
 
-  return <HomeReminderStatus client={client} briefing={briefing} scope={session.user.id} refreshKey={`${screen}:${briefingNow}:${Boolean(reminderTarget)}`}><View style={[styles.page, { paddingTop: insets.top }]}><KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}><View style={styles.authenticatedShell}><View style={styles.contentPane}><ScrollView ref={scrollRef} style={styles.contentScroll} contentContainerStyle={[styles.scroll, { paddingBottom: 16 }]}
+  return <HomeReminderStatus client={client} briefing={briefing} scope={session.user.id} refreshKey={`${screen}:${briefingNow}:${Boolean(reminderTarget)}`}><View style={[styles.page, { paddingTop: insets.top }]}><KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}><View style={styles.authenticatedShell}><View style={styles.contentPane}><ScrollView ref={scrollRef} style={styles.contentScroll} onTouchStart={captureExpanded ? () => setCaptureExpanded(false) : undefined} contentContainerStyle={[styles.scroll, { paddingBottom: showQuickVoice ? 88 : 16 }]}
     refreshControl={screen === 'home' ? <RefreshControl refreshing={briefingBusy} onRefresh={() => void refreshBriefing()} tintColor={homeColors.accent} colors={[homeColors.accent]} /> : undefined}
     keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled">
     <HomeHeader palette={homeColors} onOpenRecordSearch={() => { setSearchReturn(screen === 'work' ? 'work' : 'home'); setScreen('recordSearch'); }}
@@ -1480,7 +1486,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
         {Platform.OS !== 'web' ? <TaejangModuleRequest description={moduleRequestDraft} onChangeDescription={setModuleRequestDraft} /> : null}
       </TaejangMenuGrid>
     </View> : null}
-    {screen === 'work' && client ? <WorkFolders initialFolder={workDestination?.ownerId === session.user.id ? workDestination.folderId : undefined} initialSection={workDestination?.ownerId === session.user.id && workDestination.kind === 'note' ? 'notes' : workDestination?.ownerId === session.user.id && workDestination.kind === 'completed' ? 'completed' : 'tasks'} onViewChange={(scope, section) => setWorkDestination({ ownerId: session.user.id, folderId: scope === 'all' ? undefined : scope, kind: section === 'notes' ? 'note' : section === 'completed' ? 'completed' : 'task' })} userId={session.user.id} key={session.user.id} client={client} revision={homeCalendarRevision} busy={Boolean(taskBusyId) || Boolean(noteBusyId) || busy} onConvertNote={record => void openNoteEditor({ pageId: record.id, title: record.title }, true)} onAddDocumentTask={addTaskFromDocument} onJournal={openJournal} onSearch={() => { setSearchReturn('work'); setScreen('recordSearch'); }} onComplete={completeTaskInline} onEdit={record => record.action_kind === 'note' ? void openNoteEditor({ pageId: record.id, title: record.title }) : void openTaskEditor({ pageId: record.id, title: record.title, dueKey: record.due_at ? seoulDate(record.due_at) : undefined })} onDelete={record => confirmDeleteRecord(record.id, record.title, record.action_kind === 'note' ? 'note' : 'task')} onReminder={record => setReminderTarget({ recordId: record.id, title: record.title })}
+    {screen === 'work' && client ? <WorkFolders createNoteRef={createWorkNote} initialFolder={workDestination?.ownerId === session.user.id ? workDestination.folderId : undefined} initialSection={workDestination?.ownerId === session.user.id && workDestination.kind === 'note' ? 'notes' : workDestination?.ownerId === session.user.id && workDestination.kind === 'completed' ? 'completed' : 'tasks'} onViewChange={(scope, section) => setWorkDestination({ ownerId: session.user.id, folderId: scope === 'all' ? undefined : scope, kind: section === 'notes' ? 'note' : section === 'completed' ? 'completed' : 'task' })} userId={session.user.id} key={session.user.id} client={client} revision={homeCalendarRevision} busy={Boolean(taskBusyId) || Boolean(noteBusyId) || busy} onConvertNote={record => void openNoteEditor({ pageId: record.id, title: record.title }, true)} onCompleteNote={record => acknowledgeNote({ pageId: record.id, title: record.title })} onAddDocumentTask={addTaskFromDocument} onJournal={openJournal} onSearch={() => { setSearchReturn('work'); setScreen('recordSearch'); }} onComplete={completeTaskInline} onEdit={record => record.action_kind === 'note' ? void openNoteEditor({ pageId: record.id, title: record.title }) : void openTaskEditor({ pageId: record.id, title: record.title, dueKey: record.due_at ? seoulDate(record.due_at) : undefined })} onDelete={record => confirmDeleteRecord(record.id, record.title, record.action_kind === 'note' ? 'note' : 'task')} onReminder={record => setReminderTarget({ recordId: record.id, title: record.title })}
       onReview={record => {
         const dueKey = record.due_at ? seoulDate(record.due_at) : undefined;
         const today = seoulTodayKey();
@@ -1665,7 +1671,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
     {screen === 'reminderSettings' ? <View style={styles.panel}><PanelHead eyebrow="설정" title="알림·리마인더" onClose={() => setScreen('settings')} /><ReminderSettings /></View> : null}
     {screen === 'patchNotes' ? <View style={styles.card}><PanelHead eyebrow="업데이트" title="패치노트" onClose={() => setScreen('settings')} /><Text style={styles.helpText}>{APP_BUILD_INFO.help}</Text><Text style={styles.body}>이 앱에 포함된 변경사항입니다. 최근 3건부터 확인할 수 있습니다.</Text>{MOBILE_PATCH_NOTES.slice(0, patchNotesExpanded ? undefined : 3).map((note) => <View key={`${note.date}-${note.title}`} style={styles.detailSection}><Text style={styles.meta}>{note.date}</Text><Text style={styles.detailTitle}>{note.title}</Text><Text style={styles.body}>{note.summary}</Text>{note.items.map((item) => <Text key={item} style={styles.patchNoteItem}>• {item}</Text>)}</View>)}{MOBILE_PATCH_NOTES.length > 3 ? <Pressable accessibilityRole="button" accessibilityLabel={patchNotesExpanded ? '이전 업데이트 접기' : `이전 업데이트 ${MOBILE_PATCH_NOTES.length - 3}건 더 보기`} style={styles.moreButton} onPress={() => setPatchNotesExpanded(value => !value)}><Text style={styles.moreButtonText}>{patchNotesExpanded ? '이전 업데이트 접기' : `이전 업데이트 ${MOBILE_PATCH_NOTES.length - 3}건 더 보기`}</Text></Pressable> : null}</View> : null}
   </ScrollView>
-  {(screen === 'home' || screen === 'work') && ((screen === 'home' && undoTask) || (message && messageTone === 'success') || savedReminder?.transient) ? <View style={styles.homeSnack} accessibilityLiveRegion="polite">
+  {(screen === 'home' || screen === 'work') && ((screen === 'home' && undoTask) || (message && messageTone === 'success') || savedReminder?.transient) ? <View style={[styles.homeSnack, { marginBottom: 76 }]} accessibilityLiveRegion="polite">
     <Text style={styles.undoText} numberOfLines={2}>{screen === 'home' && undoTask ? `${undoTask.title} 완료` : (messageTone === 'success' && message) || savedReminder?.message}</Text>
     {screen === 'home' && undoTask ? <Pressable accessibilityRole="button" disabled={Boolean(taskBusyId)} style={styles.snackAction} onPress={() => void undoCompletedTask()}>
       <Text style={styles.undoAction}>실행 취소</Text>
@@ -1679,10 +1685,11 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
       <Pressable accessibilityRole="button" accessibilityLabel="저장 안내 닫기" style={styles.iconTarget} onPress={() => { clearMessage(); if (savedReminder?.transient) setSavedReminder(null); }}><LineIcon name="close" color={homeColors.overviewText} size={16} /></Pressable>
     </>}
   </View> : null}
-  {showQuickVoice ? <View pointerEvents="box-none" style={[styles.quickVoiceFooter, { backgroundColor: homeColors.surface, borderTopColor: homeColors.line }]}>
+  {showQuickVoice ? <View pointerEvents="box-none" style={styles.quickVoiceFooter}>
     <ScrollView bounces={false} keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }}>
-    <VoiceRecorderCard mode="quick" embedded palette={homeColors} renderPhotoAction={disabled => <CaptureImportButton compact disabled={disabled} label="사진 가져오기" palette={homeColors} />} navigationGuard={quickVoiceNavigation} onOpenWorklogInput={(recognizedText) => {
+    <VoiceRecorderCard mode="quick" embedded expanded={captureExpanded} onExpand={setCaptureExpanded} palette={homeColors} renderPhotoAction={disabled => <CaptureImportButton compact onFinish={() => setCaptureExpanded(false)} disabled={disabled} label="사진 가져오기" palette={homeColors} />} navigationGuard={quickVoiceNavigation} onOpenWorklogInput={(recognizedText) => {
       const recovered = recognizedText?.trim() || '';
+      if (!recovered && screen === 'work' && createWorkNote.current) { setCaptureExpanded(false); createWorkNote.current(); return; }
       if (recovered) setManualInput((current) => current.transcript.trim() ? current : { ...current, transcript: recovered });
       setScreen('input');
     }} freezeQuickVoiceTimer={androidTouchSmoke} onQuickVoicePhaseChange={androidTouchSmoke ? (nextPhase) => console.info(`[android-touch-smoke] quick-voice-phase=${nextPhase}`) : undefined} quickVoice={{
@@ -1821,7 +1828,7 @@ const themedStyles = createThemedStyles(mobileTheme => {
   bottomTabText: { fontSize: 12, fontWeight: '600' },
   tabIcon: { width: 47, height: 27, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
   bottomTabSelected: { fontWeight: '800' },
-  quickVoiceFooter: { flexShrink: 0, maxHeight: '58%', paddingHorizontal: 10, paddingVertical: 5, borderTopWidth: 1, borderTopColor: mobileTheme.colors.border, backgroundColor: mobileTheme.colors.surface },
+  quickVoiceFooter: { position: 'absolute', bottom: 8, right: 12, maxWidth: '94%', maxHeight: '78%' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: mobileTheme.spacing.section, padding: 24, backgroundColor: mobileTheme.colors.background },
   scroll: { paddingHorizontal: 16, paddingTop: 6, gap: 13, paddingBottom: 24 },
   loginScroll: { flexGrow: 1, justifyContent: 'center', padding: mobileTheme.spacing.page, gap: mobileTheme.spacing.section },

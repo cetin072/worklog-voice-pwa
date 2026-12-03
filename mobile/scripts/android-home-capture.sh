@@ -28,9 +28,8 @@ for spec in '320 1.0' '390 1.0' '320 1.4'; do
     sleep 1
   done
   grep -q '오늘 날짜로 이동' "$output/$name-top.xml"
-  for label in '음성 기록 시작' '업무 직접 입력 열기' '사진 가져오기'; do
-    grep -q "$label" "$output/$name-top.xml"
-  done
+  grep -q '기록 메뉴 열기' "$output/$name-top.xml"
+  if grep -q '음성 기록 시작' "$output/$name-top.xml"; then exit 1; fi
   if grep -q '회의 녹음 열기' "$output/$name-top.xml"; then exit 1; fi
   adb exec-out screencap -p > "$output/$name-top.png"
   # Real native bounds catch percentage rounding that can wrap the seventh column.

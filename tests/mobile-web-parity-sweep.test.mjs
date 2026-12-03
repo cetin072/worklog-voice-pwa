@@ -43,8 +43,8 @@ test('settings keeps account, notifications, app info, and account actions witho
   assert.doesNotMatch(mobileHome, /일정·알림 관리|CalendarConnection|scheduleSettings|Google\/휴대폰 Calendar/);
 });
 
-test('Quick Voice has a non-overlay footer while Home keeps schedules visible', () => {
-  assert.match(mobileHome, /quickVoiceFooter: \{ flexShrink: 0/);
+test('Quick Voice has a floating menu while Home keeps schedules visible', () => {
+  assert.match(mobileHome, /quickVoiceFooter: \{ position: 'absolute'/);
   assert.match(mobileHome, /pointerEvents="box-none"/);
   assert.match(voiceDock, /quickDock: \{ width: QUICK_VOICE_LAYOUT\.dockWidth/);
   assert.match(mobileHome, /quickVoiceFooter/);
