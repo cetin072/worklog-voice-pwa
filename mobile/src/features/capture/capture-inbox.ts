@@ -9,10 +9,17 @@ export type CaptureEntry = {
   suggestion?: CaptureSuggestion;
 };
 type Storage = { getItem(key: string): Promise<string | null>; setItem(key: string, value: string): Promise<void> };
+const RESTART_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const SHORT_RESTART = /^(?:[1-9][0-9]{0,15}|[0-9a-f]{24})$/;
+const requestPrefix = (hash: string) => `capture-${hash}`;
+// The hash prefix uses 72 characters. Retain 24 UUID hex characters after -r to fit the save API's 100-character limit.
+const restartRequestId = (hash: string, uuid: string) => `${requestPrefix(hash)}-r${uuid.slice(0, 8)}${uuid.slice(9, 13)}${uuid.slice(-12)}`;
+function lacksDate(entry: CaptureEntry) {
+  return !entry.details?.dueDate && !entry.details?.dueTime && !entry.restartDetails?.dueDate && !entry.restartDetails?.dueTime;
+}
 function attachReviewImage(entry: CaptureEntry, uri?: string): CaptureEntry {
-  if (!uri || !entry.saved || entry.undone || entry.uri || entry.decision?.kind !== 'review'
-    || entry.saved.scheduleCreated || entry.details?.dueDate || entry.details?.dueTime) return entry;
-  // Re-read the newly shared copy against current rules while retaining the save receipt.
+  if (!uri || entry.uri || !lacksDate(entry)) return entry;
+  if (entry.saved ? entry.saved.scheduleCreated || entry.decision?.kind !== 'review' : entry.decision) return entry;
   return { ...entry, uri, suggestion: undefined };
 }
 /** Single serialized owner, encrypted backing store. No image bytes or full OCR in ledger. */
@@ -24,8 +31,22 @@ export function createCaptureInbox(storage: Storage, newRegistrationId?: () => s
     const raw = await storage.getItem(key);
     if (!raw) return [];
     const rows = JSON.parse(raw);
-    if (!Array.isArray(rows) || rows.some(x => !/^[a-f0-9]{64}$/.test(x.hash) || !new RegExp(`^capture-${x.hash}(?:-r(?:[1-9][0-9]{0,15}|[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}))?$`).test(x.requestId))) throw new Error('CAPTURE_INBOX_CORRUPT');
-    return rows;
+    if (!Array.isArray(rows)) throw new Error('CAPTURE_INBOX_CORRUPT');
+    return rows.map((entry: CaptureEntry) => {
+      if (!entry || !/^[a-f0-9]{64}$/.test(entry.hash) || typeof entry.requestId !== 'string') throw new Error('CAPTURE_INBOX_CORRUPT');
+      const prefix = requestPrefix(entry.hash);
+      if (entry.requestId === prefix) return entry;
+      const suffix = entry.requestId.slice(prefix.length + 2);
+      if (!entry.requestId.startsWith(`${prefix}-r`) || !(SHORT_RESTART.test(suffix) || RESTART_UUID.test(suffix))) {
+        throw new Error('CAPTURE_INBOX_CORRUPT');
+      }
+      if (entry.saved || !RESTART_UUID.test(suffix)) return entry;
+      // The old 110-character request was rejected before storage. Derive its replacement deterministically.
+      const requestId = restartRequestId(entry.hash, suffix);
+      return entry.decision?.kind === 'review' && lacksDate(entry)
+        ? { ...entry, requestId, decision: undefined, restartDetails: undefined }
+        : { ...entry, requestId };
+    });
   }
   return {
     receive(image: { hash: string; uri: string }, owner: string | null): Promise<CaptureEntry> { return serial(async () => {
@@ -39,7 +60,7 @@ export function createCaptureInbox(storage: Storage, newRegistrationId?: () => s
       }
       // Retain dedupe tombstones; never silently evict an uncertain save.
       if (rows.length >= 300) throw new Error('CAPTURE_INBOX_FULL');
-      const entry: CaptureEntry = { ...image, owner, requestId: `capture-${image.hash}`, recordedAt: new Date().toISOString() };
+      const entry: CaptureEntry = { ...image, owner, requestId: requestPrefix(image.hash), recordedAt: new Date().toISOString() };
       await storage.setItem(key, JSON.stringify([...rows, entry])); return entry;
     }); },
     get(hash: string, owner: string | null) { return serial(async () => (await read()).find(x => x.hash === hash && x.owner === owner) || null); },
@@ -53,11 +74,15 @@ export function createCaptureInbox(storage: Storage, newRegistrationId?: () => s
       if (old.requestId !== expectedRequestId) return old;
       if (!old.undone || !old.saved || !old.decision) throw new Error('CAPTURE_NOT_CANCELLED');
       const nonce = newRegistrationId?.();
-      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(nonce || '')) throw new Error('CAPTURE_REGISTRATION_ID_UNAVAILABLE');
+      if (!nonce || !RESTART_UUID.test(nonce)) throw new Error('CAPTURE_REGISTRATION_ID_UNAVAILABLE');
+      const attempt = { hash, owner, uri: old.uri, requestId: restartRequestId(hash, nonce), recordedAt: new Date().toISOString() };
+      if (old.uri && old.decision.kind === 'review' && lacksDate(old)) {
+        rows[index] = attempt; await storage.setItem(key, JSON.stringify(rows)); return attempt;
+      }
       const restartDetails = old.details || { title: old.decision.title, dueDate: old.decision.date, dueTime: old.decision.time };
       const restartPlain = !restartDetails.dueTime && (old.decision.kind === 'task'
         || (old.decision.kind === 'note' && !restartDetails.dueDate));
-      const next: CaptureEntry = { hash, owner, uri: old.uri, requestId: `capture-${hash}-r${nonce}`, recordedAt: new Date().toISOString(),
+      const next: CaptureEntry = { ...attempt,
         decision: restartPlain
           ? { ...old.decision, title: restartDetails.title, transcript: restartDetails.title, date: restartDetails.dueDate }
           : { ...old.decision, transcript: '캡처 일정 확인 필요', status: '확인필요' },

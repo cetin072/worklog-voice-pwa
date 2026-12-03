@@ -93,8 +93,9 @@ export function processCapture(entry: CaptureEntry, client: PlatformSupabaseClie
     if (state.data.status === 'cancelled') {
       const details = await readWorklogDetails(await captureToken(client, owner), savedId);
       await current();
-      if (entry.uri) await removeCaptureImage(entry.uri);
-      entry = { ...entry, details, undone: true, uri: undefined, suggestion: undefined }; await captureInbox.put(entry);
+      const retryImage = entry.decision?.kind === 'review' && !details.dueDate && !details.dueTime ? entry.uri : undefined;
+      if (entry.uri && !retryImage) await removeCaptureImage(entry.uri);
+      entry = { ...entry, details, undone: true, uri: retryImage, suggestion: undefined }; await captureInbox.put(entry);
       return entry;
     }
     if (entry.restartDetails) {

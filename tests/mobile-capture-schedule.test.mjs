@@ -282,12 +282,12 @@ test('explicit restart preserves edited fields, advances the request only once, 
  assert.equal((await inbox.receive(image,'alice')).undone,true);
  await assert.rejects(inbox.restart(image.hash,'bob',original.requestId),/CAPTURE_ENTRY_MISSING/);
  const [a,b]=await Promise.all([inbox.restart(image.hash,'alice',original.requestId),inbox.restart(image.hash,'alice',original.requestId)]);
- assert.equal(a.requestId,b.requestId);assert.equal(a.requestId,original.requestId+'-raaaaaaaa-aaaa-4aaa-8aaa-000000000001');assert.equal(a.saved,undefined);assert.equal(a.undone,undefined);
+ assert.equal(a.requestId,b.requestId);assert.equal(a.requestId,original.requestId+'-raaaaaaaaaaaa000000000001');assert.equal(a.saved,undefined);assert.equal(a.undone,undefined);
  assert.deepEqual(a.restartDetails,cancelled.details);
  await assert.rejects(inbox.put(cancelled),/CAPTURE_REGISTRATION_CHANGED/);
  inbox=createCaptureInbox(storage,nonce);const recovered=await inbox.receive(image,'alice');assert.equal(recovered.requestId,a.requestId);assert.deepEqual(recovered.restartDetails,cancelled.details);
  await inbox.put({...recovered,saved:{pageId:'new-record'},undone:true});
- const next=await inbox.restart(image.hash,'alice',recovered.requestId);assert.equal(next.requestId,original.requestId+'-raaaaaaaa-aaaa-4aaa-8aaa-000000000002');
+ const next=await inbox.restart(image.hash,'alice',recovered.requestId);assert.equal(next.requestId,original.requestId+'-raaaaaaaaaaaa000000000002');
 });
 
 test('legacy QA counter receipts remain readable while new installations use distinct random request IDs',async()=>{
@@ -298,6 +298,25 @@ test('legacy QA counter receipts remain readable while new installations use dis
  const b=createCaptureInbox(storage(),()=> 'bbbbbbbb-bbbb-4bbb-8bbb-000000000001');
  const aa=await a.restart(hash,'alice',row.requestId),bb=await b.restart(hash,'alice',row.requestId);
  assert.notEqual(aa.requestId,bb.requestId);assert.equal((await a.get(hash,'alice')).requestId,aa.requestId);
+});
+
+test('a legacy rejected restart gets one valid ID and can attach the image again', async () => {
+  const hash = 'f'.repeat(64);
+  const requestId = `capture-${hash}-raaaaaaaa-aaaa-4aaa-8aaa-000000000001`;
+  const decision = captureScheduleInput('날짜 확인 후 방문', now);
+  let value = JSON.stringify([{ hash, requestId, owner: 'alice', recordedAt: now, decision,
+    restartDetails: { title: '확인이 필요한 방문', dueDate: '', dueTime: '' } }]);
+  const storage = { getItem: async () => value, setItem: async (_key, next) => { value = next; } };
+  const inbox = createCaptureInbox(storage);
+  const pending = await inbox.get(hash, 'alice');
+  assert.equal(requestId.length, 110);
+  assert.equal(pending.requestId.length, 98);
+  assert.equal(pending.decision, undefined);
+  assert.equal(pending.restartDetails, undefined);
+  const image = await inbox.receive({ hash, uri: 'file:///private/reimported' }, 'alice');
+  assert.equal(image.uri, 'file:///private/reimported');
+  assert.equal(image.requestId, pending.requestId);
+  assert.equal((await createCaptureInbox(storage).get(hash, 'alice')).requestId, pending.requestId);
 });
 
 test('booking metadata between the venue and date cannot become the title', () => {

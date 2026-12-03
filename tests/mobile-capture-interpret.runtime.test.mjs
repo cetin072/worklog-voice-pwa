@@ -111,6 +111,41 @@ test('a reservation SMS becomes a schedule with the evidence sent by the install
   }
 });
 
+test('inspection notices use the allowed period end, preserve expiry context and exclude the plate', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-03T02:00:00Z') });
+  const { calls } = endpoint(t);
+  const rows = ['[예시 공단] 자동차검사 안내', '- 자동차번호: [123가1234]', '- 검사유효기 간만료 일 : 2027.01.11',
+    '- 검사가능기간: 2026.10.13~2027.02.', '11', '- 준비물: 보험 가입증명서(전산 조회', '불가 시)'];
+  const picked = await interpretCapture(makeLines(rows), token);
+  assert.equal(picked.kind, 'task');
+  assert.equal(picked.reason, 'inspection_deadline');
+  assert.equal(picked.date, '2027-02-11');
+  assert.equal(picked.time, '');
+  assert.match(picked.description, /만료 2027-01-11/);
+  assert.doesNotMatch(JSON.stringify(calls), /123가1234/);
+  for (const invalid of [rows.map(row => row.replace('2027.02.', '2026.02.')), [...rows, '검사가능기간: 2026.10.13~2027.03.11']]) {
+    assert.equal((await interpretCapture(makeLines(invalid), token)).kind, 'review');
+  }
+});
+
+test('payment notice schedules a document check and ignores historical and estimated pay dates', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-03T02:00:00Z') });
+  endpoint(t);
+  const rows = ['123 3일 (목)', '올해 장려금은 기금이 소진되어 1월 중순에 지급될',
+    '예정입니다 정확한 날짜는 알 수 없으나 작년 기준으로는 1',
+    '월 13일에 지급되었습니다 지급결정통지서는 다음주 월요', '일 이후에 확인 가능하실겁니다', '오전 10:48'];
+  const picked = await interpretCapture(makeLines(rows), token);
+  assert.equal(picked.kind, 'task');
+  assert.equal(picked.reason, 'notice_check_available');
+  assert.equal(picked.date, '2026-12-07');
+  assert.equal(picked.time, '');
+  assert.match(picked.description, /1월 중순 예정/);
+  assert.doesNotMatch(JSON.stringify(picked), /01-13|10:48/);
+  for (const missing of [rows.slice(1), rows.map(row => row.replace('(목)', '(화)')), [...rows, '정정 안내']]) {
+    assert.equal((await interpretCapture(makeLines(missing), token)).kind, 'review');
+  }
+});
+
 test('offline or outdated server uses the installed interpretation, and ID records do not leave the device', async t => {
   const { calls, makeOldServer } = endpoint(t);
   makeOldServer();
