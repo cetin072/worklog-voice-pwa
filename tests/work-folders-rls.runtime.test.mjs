@@ -189,5 +189,29 @@ test('personal folders SQL: nesting, move, RLS, canonical completion/Undo, persi
   await db.query("insert into worklog.schedules(workspace_id,created_by_user_id,title,starts_at,metadata) values ($1,$2,'one',$4,jsonb_build_object('workRecordId',$3::text)),($1,$2,'two',$4,jsonb_build_object('reminderWorkRecordId',$3::text))",[WA,A,T,startsAt]);
   await assert.rejects(schedule(T,'Multiple links',(await destination(T)).updatedAt),/SCHEDULE_LINK_CONFLICT/);
   assert.equal((await db.query('select action_kind from worklog.work_records where id=$1',[T])).rows[0].action_kind,'task');
+  await db.exec('reset role');
+  for (const file of ['20261118090000_work_documents','20261127234621_work_document_trash','20261203060000_document_completion','20261203060100_document_completion_journal']) {
+    await db.exec(fs.readFileSync(`supabase/migrations/${file}.sql`, 'utf8'));
+  }
+  const documentId = id(500);
+  await login(A);
+  await db.query("select worklog.save_my_work_document($1,$2,-1,'문의사항','원문 보존',$3)",[A,documentId,CHILD]);
+  const finish = (version, completed) => db.query('select worklog.set_my_work_document_completed($1,$2,$3,$4) v',[A,documentId,version,completed]);
+  const completedDocs = () => db.query("select * from worklog.list_my_work_documents_by_state($1,false,$2,'원문',0,true)",[A,F]);
+  const journalDocs = async () => (await db.query("select completed from worklog.get_my_work_journal_day((now() at time zone 'Asia/Seoul')::date)")).rows[0].completed.filter(entry=>entry.id===documentId);
+  assert.equal((await finish(0,true)).rows[0].v,1);
+  assert.equal((await finish(0,true)).rows[0].v,1);
+  assert.equal((await db.query("select * from worklog.list_my_work_documents($1,true,null,'원문',0)",[A])).rows.length,0);
+  assert.equal((await completedDocs()).rows[0].id,documentId);
+  assert.equal((await journalDocs())[0].title,'문의사항');
+  await login(B);
+  assert.equal((await completedDocs()).rows.length,0);
+  assert.deepEqual(await journalDocs(),[]);
+  await assert.rejects(finish(1,false),{code:'42501'});
+  await login(A);
+  await assert.rejects(finish(0,false),{code:'PT409'});
+  assert.equal((await finish(1,false)).rows[0].v,2);
+  assert.deepEqual(await journalDocs(),[]);
+  assert.equal((await db.query('select body from worklog.work_documents where id=$1',[documentId])).rows[0].body,'원문 보존');
  } finally { await db.close(); }
 });

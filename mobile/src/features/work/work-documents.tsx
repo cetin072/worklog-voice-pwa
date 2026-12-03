@@ -1,4 +1,5 @@
 import { ThemedText as Text, ThemedTextInput as TextInput } from '@/src/ui/themed-controls';
+import { RecordCompleteButton } from '@/src/ui/record-complete-button';
 import { createThemedStyles } from '@/src/ui/theme';
 import { useThemeStyles } from '@/src/ui/appearance-provider';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -11,11 +12,13 @@ import type { PlatformSupabaseClient } from '@/src/platform/supabase';
 
 import { folderPath, type FolderRecord, type WorkFolder, type WorkOverview, type WorkScope } from './work-folders-store';
 import { documentSections } from './work-document-markdown';
-import { DOCUMENT_MAX_BYTES, DOCUMENT_PAGE_SIZE, listDocuments, listWorkMemos, readDocument, saveDocument, setDocumentDeleted, type DocumentSummary, type MemoSummary, type WorkDocument } from './work-documents-store';
+import { DOCUMENT_MAX_BYTES, DOCUMENT_PAGE_SIZE, listDocuments, listWorkMemos, readDocument, saveDocument, setDocumentCompleted, setDocumentDeleted, type DocumentSummary, type MemoSummary, type WorkDocument } from './work-documents-store';
 
 type Props = {
   client: PlatformSupabaseClient; owner: string; scope: WorkScope; folders: WorkFolder[]; revision: string;
   notes: WorkOverview | null; busy: boolean;
+  completedOnly?: boolean;
+  onCompleteNote: (record: FolderRecord) => Promise<boolean>;
   onEditNote: (record: FolderRecord) => void;
   onMoveNote: (record: FolderRecord) => void;
   onDeleteNote: (record: FolderRecord) => void;
@@ -44,7 +47,7 @@ function Action({ label, onPress, disabled = false, accessibilityLabel, danger =
 }
 
 export function WorkDocuments({ client, owner, scope, folders, revision, notes, busy: parentBusy,
-  onEditNote, onMoveNote, onDeleteNote, onConvertNote, onReminderNote, onAddDocumentTask }: Props) {
+  completedOnly = false, onCompleteNote, onEditNote, onMoveNote, onDeleteNote, onConvertNote, onReminderNote, onAddDocumentTask }: Props) {
   const styles = useThemeStyles(themedStyles);
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
@@ -98,15 +101,15 @@ export function WorkDocuments({ client, owner, scope, folders, revision, notes, 
     const request = ++listRun.current;
     setPending(true);
     setListError('');
-    void listDocuments(client, owner, scope, search, 0)
+    void listDocuments(client, owner, scope, search, 0, completedOnly)
       .then(result => { if (request === listRun.current) setPage({ ...result, offset: result.rows.length }); })
       .catch(error => { if (request === listRun.current) setListError(message(error)); })
       .finally(() => { if (request === listRun.current) setPending(false); });
     return () => { listRun.current++; };
-  }, [client, owner, scope, search, revision, refresh]);
+  }, [client, owner, scope, search, revision, refresh, completedOnly]);
 
   useEffect(() => {
-    if (!notes) return;
+    if (completedOnly || !notes) return;
     let current = true;
     setMemoPending(true);
     setMemoError('');
@@ -115,7 +118,7 @@ export function WorkDocuments({ client, owner, scope, folders, revision, notes, 
       .catch(error => { if (current) setMemoError(message(error)); })
       .finally(() => { if (current) setMemoPending(false); });
     return () => { current = false; };
-  }, [client, owner, scope, notes, refresh]);
+  }, [client, owner, scope, notes, refresh, completedOnly]);
 
   function submitSearch(value: string) {
     const next = value.trim();
@@ -138,7 +141,7 @@ export function WorkDocuments({ client, owner, scope, folders, revision, notes, 
     setListError('');
     const request = listRun.current;
     try {
-      const next = await listDocuments(client, owner, scope, search, page.offset);
+      const next = await listDocuments(client, owner, scope, search, page.offset, completedOnly);
       if (request === listRun.current) {
         const rows = [...new Map([...page.rows, ...next.rows].map(row => [row.id, row])).values()];
         setPage({ rows, more: next.more, offset: page.offset + next.rows.length });
@@ -267,6 +270,11 @@ export function WorkDocuments({ client, owner, scope, folders, revision, notes, 
     }, setUndoError);
   }
 
+  function openMenuDocument(document: DocumentSummary, mode: OpenMode) {
+    setMenu(null);
+    void open(document.id, mode);
+  }
+
   function noteAction(action: (record: FolderRecord) => void, record: MemoSummary) {
     setMenu(null);
     setOpened(null);
@@ -291,15 +299,31 @@ export function WorkDocuments({ client, owner, scope, folders, revision, notes, 
     });
   }
 
-  const loading = pending || memoPending || !notes;
+  async function finish(row: MemoRow) {
+    await run(async () => {
+      if (row.kind === 'document') {
+        await setDocumentCompleted(client, owner, row.value, !completedOnly);
+        if (!life.current) return;
+        listRun.current++;
+        setPage(current => ({ ...current, rows: current.rows.filter(item => item.id !== row.value.id) }));
+        setNotice(completedOnly ? '메모·자료로 되돌렸습니다.' : '완료에 보관했습니다.');
+        setRefresh(value => value + 1);
+      } else if (await onCompleteNote(row.value) && life.current) {
+        setMemoRows(current => current.filter(item => item.id !== row.value.id));
+      }
+    }, setListError);
+  }
+
+  const loading = pending || (!completedOnly && (memoPending || !notes));
   return <View style={styles.list}>
+    {completedOnly ? null : <>
     <View style={styles.row}>
       <TextInput accessibilityLabel="메모·자료 검색" placeholder="제목·본문 검색" value={query} maxLength={160}
         onChangeText={setQuery} onSubmitEditing={() => submitSearch(query)} returnKeyType="search" style={[styles.input, styles.search]} />
       <Action label="검색" onPress={() => submitSearch(query)} />
       {search ? <Action label="초기화" onPress={() => { setQuery(''); submitSearch(''); }} /> : null}
     </View>
-    <View style={styles.sectionHead}><Action label="＋ 새 메모" accessibilityLabel="새 메모" onPress={create} disabled={busy || parentBusy} /></View>
+    <View style={styles.sectionHead}><Action label="＋ 새 메모" accessibilityLabel="새 메모" onPress={create} disabled={busy || parentBusy} /></View></>}
     {listError || memoError ? <View><Text accessibilityLiveRegion="polite" style={styles.error}>{[listError, memoError].filter(Boolean).join('\n')}</Text><Action label="다시 조회" onPress={() => setRefresh(value => value + 1)} /></View> : null}
     {notice ? <Text accessibilityLiveRegion="polite" style={styles.muted}>{notice}</Text> : null}
     {undo ? <View style={styles.undoRow}>
@@ -308,7 +332,8 @@ export function WorkDocuments({ client, owner, scope, folders, revision, notes, 
       {undoError ? <Text accessibilityLiveRegion="polite" style={[styles.error, styles.undoError]}>{undoError}</Text> : null}
     </View> : null}
     {loading && !rows.length ? <Text style={styles.muted}>메모·자료를 불러오는 중…</Text> : null}
-    {!loading && !listError && !memoError && !rows.length ? <Text style={styles.muted}>{search ? '검색 결과가 없습니다.' : '저장된 메모·자료가 없습니다.'}</Text> : null}
+    {!loading && !listError && !memoError && !rows.length && (!completedOnly || notes?.total_count === 0) ? <Text style={styles.muted}>{search ? '검색 결과가 없습니다.' : completedOnly ? '완료한 기록이 없습니다.' : '저장된 메모·자료가 없습니다.'}</Text> : null}
+    {completedOnly && rows.length > 0 ? <Text style={styles.heading}>완료한 문서</Text> : null}
     {rows.slice(0, visible).map(row => {
       const value = row.value;
       const preview = row.kind === 'document' ? row.value.preview : row.value.content || row.value.original_text;
@@ -322,24 +347,31 @@ export function WorkDocuments({ client, owner, scope, folders, revision, notes, 
           {preview?.trim() && preview.trim() !== value.title.trim() ? <Text numberOfLines={2} style={styles.muted}>{preview}</Text> : null}
           {value.folder_id ? <Text numberOfLines={1} style={styles.folderCaption}>{folderPath(folders, value.folder_id)}</Text> : null}
         </Pressable>
-        <Action label="⋯" accessibilityLabel={`${value.title} 메뉴`} disabled={busy || parentBusy} onPress={() => setMenu(row)} />
+        {completedOnly ? <Action label="되돌리기" accessibilityLabel={`${value.title} 되돌리기`} disabled={busy || parentBusy} onPress={() => void finish(row)} /> : <>
+          <Action label="관리" accessibilityLabel={`${value.title} 메뉴`} disabled={busy || parentBusy} onPress={() => setMenu(row)} />
+          <RecordCompleteButton label={`${value.title} 완료`} disabled={busy || parentBusy} onPress={() => void finish(row)} />
+        </>}
       </View>;
     })}
     {page.more || rows.length > visible ? <Action label="더 보기" onPress={() => void more()} disabled={loading} /> : null}
     {menu ? <Modal transparent animationType="fade" onRequestClose={() => setMenu(null)}>
-      <View style={styles.menuOverlay}><View style={styles.menuDialog} accessibilityViewIsModal>
+      <View style={styles.menuOverlay}><ScrollView style={styles.menuDialog} keyboardShouldPersistTaps="handled">
         <Text accessibilityRole="header" style={styles.heading}>{menu.value.title}</Text>
-        {menu.kind === 'document' ? ([
-          ['편집', 'edit'], ['폴더 이동', 'move'], ['할 일로 추가', 'task'], ['삭제', 'delete'],
-        ] as const).map(([label, destination]) => <Action key={destination} label={label} onPress={() => { setMenu(null); void open(menu.value.id, destination); }} />) : <>
-          <Action label="편집" onPress={() => noteAction(onEditNote, menu.value)} />
-          <Action label="폴더 이동" onPress={() => noteAction(onMoveNote, menu.value)} />
-          <Action label="할 일로 전환" onPress={() => noteAction(onConvertNote, menu.value)} />
-          <Action label="알림 설정" onPress={() => noteAction(onReminderNote, menu.value)} />
-          <Action label="삭제" danger onPress={() => noteAction(onDeleteNote, menu.value)} />
-        </>}
-        <Action label="닫기" onPress={() => setMenu(null)} />
-      </View></View>
+        <View style={styles.row}>
+          <Action label="편집" onPress={() => menu.kind === 'note' ? noteAction(onEditNote, menu.value) : openMenuDocument(menu.value, 'edit')} />
+          <Action label="폴더 이동" onPress={() => menu.kind === 'note' ? noteAction(onMoveNote, menu.value) : openMenuDocument(menu.value, 'move')} />
+        </View>
+        <View style={styles.menuGroup}>
+          {menu.kind === 'note' ? <>
+            <Action label="할 일로 전환" onPress={() => noteAction(onConvertNote, menu.value)} />
+            <Action label="알림 설정" onPress={() => noteAction(onReminderNote, menu.value)} />
+          </> : <Action label="할 일로 추가" onPress={() => openMenuDocument(menu.value, 'task')} />}
+        </View>
+        <View style={styles.menuFooter}>
+          <Action label="삭제" danger onPress={() => menu.kind === 'note' ? noteAction(onDeleteNote, menu.value) : openMenuDocument(menu.value, 'delete')} />
+          <Action label="닫기" onPress={() => setMenu(null)} />
+        </View>
+      </ScrollView></View>
     </Modal> : null}
     {opened ? <Modal animationType="slide" onRequestClose={dismiss}>
       <SafeAreaView style={styles.sheet}>
@@ -351,7 +383,7 @@ export function WorkDocuments({ client, owner, scope, folders, revision, notes, 
               : opened.mode === 'task' ? '할 일로 추가' : '메모·자료'}</Text>
             {opened.mode === 'edit'
               ? <Action label={busy ? '처리 중…' : '저장'} onPress={() => void save(opened.document)} disabled={busy} />
-              : opened.mode === 'read' ? <View style={styles.row}>
+              : opened.mode === 'read' && !completedOnly ? <View style={styles.row}>
                 <Action label="편집" onPress={() => { setShowTitle(true); setOpened({ mode: 'edit', document: opened.document }); }} />
               </View> : null}
           </View>
@@ -435,7 +467,9 @@ const themedStyles = createThemedStyles(mobileTheme => StyleSheet.create({
   item: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: mobileTheme.colors.border, paddingVertical: 8 },
   itemLink: { flex: 1, minWidth: 0, minHeight: 48, gap: 3, justifyContent: 'center' },
   menuOverlay: { flex: 1, backgroundColor: mobileTheme.colors.scrim, justifyContent: 'center', padding: 22 },
-  menuDialog: { width: '100%', maxWidth: 460, alignSelf: 'center', padding: 16, borderRadius: 12, backgroundColor: mobileTheme.colors.surface },
+  menuGroup: { flexDirection: 'row', flexWrap: 'wrap', borderTopWidth: StyleSheet.hairlineWidth, borderColor: mobileTheme.colors.border },
+  menuFooter: { flexDirection: 'row', justifyContent: 'space-between', borderTopWidth: StyleSheet.hairlineWidth, borderColor: mobileTheme.colors.border },
+  menuDialog: { flexGrow: 0, maxHeight: '90%', width: '100%', maxWidth: 460, alignSelf: 'center', padding: 16, borderRadius: 12, backgroundColor: mobileTheme.colors.surface },
   undoRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, paddingHorizontal: 10, borderRadius: 10, backgroundColor: mobileTheme.colors.upcomingBackground },
   undoMessage: { flex: 1, minWidth: 90, color: mobileTheme.colors.text },
   undoError: { width: '100%' },

@@ -5,7 +5,7 @@ import { documentSections } from '../mobile/src/features/work/work-document-mark
 
 test('document editor imports a long file, retains it after save failure, then opens, jumps and searches', async () => {
   const text = '# 사업 계획\n' + '공급 조건을 기록합니다.\n'.repeat(3000) + '## 가격 정책\n최소 주문량';
-  let current, trashed, attempts = 0, deletionAttempts = 0, scroll;
+  let current, archived, completedNote, trashed, attempts = 0, deletionAttempts = 0, scroll;
   const queries = [];
   const mock = {
     DOCUMENT_MAX_BYTES: 1048576,
@@ -14,11 +14,17 @@ test('document editor imports a long file, retains it after save failure, then o
       { id: 'note', title: '전화 메모', content: '최소 주문량 문의', original_text: '', folder_id: 'project', updated_at: '2099-01-01T00:00:00Z' },
       { id: 'other', title: '다른 메모', content: '검색 대상 아님', folder_id: 'project', updated_at: '2026-01-01T00:00:00Z' },
     ],
-    listDocuments: async (_client, owner, scope, query) => {
+    listDocuments: async (_client, owner, scope, query, _offset, completed) => {
       queries.push({ owner, scope, query });
-      return { rows: current ? [{ ...current, preview: '최소 주문량', updated_at: '2026-11-01T00:00:00Z' }] : [], more: false };
+      const selected = completed ? archived : current;
+      return { rows: selected ? [{ ...selected, preview: '최소 주문량', updated_at: '2026-11-01T00:00:00Z' }] : [], more: false };
     },
-    readDocument: async () => current,
+    readDocument: async () => current ?? archived,
+    setDocumentCompleted: async (_client, _owner, row, completed) => {
+      assert.equal(row.id, 'document');
+      if (completed) { archived = current; current = null; }
+      else { current = archived; archived = null; }
+    },
     setDocumentDeleted: async (_client, owner, document, deleted) => {
       assert.equal(owner, 'owner');
       if (deleted) {
@@ -43,6 +49,7 @@ test('document editor imports a long file, retains it after save failure, then o
     },
   };
   const h = nativeComponentHarness('mobile/src/features/work/work-documents.tsx', 'WorkDocuments', {
+    '@/src/ui/record-complete-button': { RecordCompleteButton: ({ label, onPress }) => ({ type: 'Pressable', props: { accessibilityLabel: label, onPress, children: '완료' } }) },
     'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
     'expo-crypto': { randomUUID: () => 'document' },
     'expo-document-picker': { getDocumentAsync: async () => ({ canceled: false, assets: [{ name: '긴 기획안.md', uri: 'file:///test.md' }] }) },
@@ -54,7 +61,7 @@ test('document editor imports a long file, retains it after save failure, then o
   });
   let converted, task;
   const props = { client: {}, owner: 'owner', scope: 'project', folders: [{ id: 'project', name: '기획' }], revision: '0',
-    notes: { records: [], total_count: 0 }, onConvertNote: row => { converted = row.id; },
+    onCompleteNote: async row => { completedNote = row.id; return true; }, notes: { records: [], total_count: 0 }, onConvertNote: row => { converted = row.id; },
     onAddDocumentTask: async row => { task = row.id; },
   };
   const expand = node => Array.isArray(node) ? node.map(expand)
@@ -71,9 +78,13 @@ test('document editor imports a long file, retains it after save failure, then o
     assert.match(nativeWords(render()), /최소 주문량 문의/);
     button('닫기').props.onPress();
     input('전화 메모 메뉴').props.onPress();
-    assert.equal(button('완료'), undefined);
+    assert.ok(input('전화 메모 완료'));
     button('할 일로 전환').props.onPress();
     assert.equal(converted, 'note');
+    input('전화 메모 완료').props.onPress();
+    await tick();
+    assert.equal(completedNote, 'note');
+    assert.equal(input('전화 메모 열기'), undefined);
     input('새 메모').props.onPress();
     assert.equal(input('메모 제목'), undefined);
     button('파일 가져오기').props.onPress();
@@ -143,6 +154,18 @@ test('document editor imports a long file, retains it after save failure, then o
     render();
     await h.effects();
     assert.ok(input('긴 기획안 열기'));
+    assert.equal(current.body, text);
+    input('긴 기획안 완료').props.onPress();
+    await tick(); render(); await h.effects();
+    assert.equal(input('긴 기획안 열기'), undefined);
+    props.completedOnly = true;
+    render(); await h.effects();
+    input('긴 기획안 열기').props.onPress();
+    await tick();
+    assert.match(nativeWords(render()), /최소 주문량/);
+    button('닫기').props.onPress();
+    input('긴 기획안 되돌리기').props.onPress();
+    await tick();
     assert.equal(current.body, text);
   } finally {
     h.close();

@@ -17,6 +17,7 @@ import { canMoveFolder, folderPath, loadWorkOverview, organizeRecord, saveFolder
 type Props = {
   initialFolder?: string | null; initialSection?: WorkSection; onViewChange?: (scope: WorkScope, section: WorkSection) => void; client: PlatformSupabaseClient;
   userId: string; revision: number; busy: boolean;
+  onCompleteNote: (record: FolderRecord) => Promise<boolean>;
   onComplete: (task: BriefingTask) => Promise<void>;
   onJournal: () => void; onSearch: () => void;
   onEdit: (record: FolderRecord) => void; onDelete: (record: FolderRecord) => void; onReminder: (record: FolderRecord) => void;
@@ -25,7 +26,7 @@ type Props = {
   onAddDocumentTask: (document: { id: string; title: string; folder_id: string | null }) => Promise<void>;
 };
 export function WorkFolders({ client, userId, revision, initialFolder, initialSection = 'tasks', busy: externalBusy,
-  onViewChange, onComplete, onJournal, onSearch, onEdit, onDelete, onReminder, onReview, onConvertNote, onAddDocumentTask }: Props) {
+  onViewChange, onCompleteNote, onComplete, onJournal, onSearch, onEdit, onDelete, onReminder, onReview, onConvertNote, onAddDocumentTask }: Props) {
   const styles = useThemeStyles(themedStyles);
   // undefined means all; null explicitly means unclassified (including after conversion).
   const [scope, setScope] = useState<WorkScope>(initialFolder === undefined ? 'all' : initialFolder);
@@ -99,7 +100,7 @@ export function WorkFolders({ client, userId, revision, initialFolder, initialSe
     </View>
     <Text style={styles.scopeLabel}>{scope === 'all' ? '전체 업무' : scope === null ? '미분류' : folderPath(folders, scope)}{currentFolder && folders.some(item => item.parent_id === currentFolder.id) ? ' · 하위 폴더 포함' : ''}</Text>
     <View style={styles.tabs}>{([['tasks', '할 일'], ['notes', '메모·자료'], ['completed', '완료']] as const).map(([value, label]) => <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: section === value }} disabled={busy || externalBusy} style={[styles.tab, section === value && styles.active]} onPress={() => { setSection(value); setExpanded(null); }}><Text style={[styles.tabText, section === value && styles.selectedText]}>{label}</Text></Pressable>)}</View>
-    {section === 'notes' ? <WorkDocuments key={scope ?? 'unclassified'}
+    {section !== 'tasks' ? <WorkDocuments key={key} completedOnly={section === 'completed'} onCompleteNote={onCompleteNote}
       client={client} owner={userId} scope={scope} folders={folders} revision={`${revision}:${refresh}`}
       notes={sameScope ? snapshot : null} busy={busy || externalBusy}
       onEditNote={onEdit} onDeleteNote={onDelete} onConvertNote={onConvertNote} onReminderNote={onReminder}
@@ -108,7 +109,7 @@ export function WorkFolders({ client, userId, revision, initialFolder, initialSe
     {section !== 'notes' && loading ? <Text accessibilityLiveRegion="polite" style={styles.help}>{snapshot ? '갱신 중…' : '불러오는 중…'}</Text> : null}
     {busy ? <Text accessibilityLiveRegion="polite" style={styles.help}>저장 확인 중…</Text> : null}
     {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text> : null}
-    {section !== 'notes' && sameScope && !loading && !error && !records.length ? <Text style={styles.empty}>{section === 'completed' ? '완료한 기록이 없습니다.' : '남은 할 일이 없습니다.'}</Text> : null}
+    {section === 'tasks' && sameScope && !loading && !error && !records.length ? <Text style={styles.empty}>남은 할 일이 없습니다.</Text> : null}
     {section !== 'notes' && records.map(record => <View key={record.id} style={styles.record}>
       <Pressable accessibilityRole="button" accessibilityLabel={`${record.title} 내용 보기`} accessibilityState={{ expanded: expanded === record.id }} style={styles.open} onPress={() => setExpanded(value => value === record.id ? null : record.id)}>
         <Text style={styles.text}>{section === 'completed' ? '✓ ' : ''}{record.title}</Text>
