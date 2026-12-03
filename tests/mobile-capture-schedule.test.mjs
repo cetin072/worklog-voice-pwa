@@ -80,6 +80,25 @@ test('an incomplete, conflicting, cancelled or past booking stays in review', ()
   assert.equal(captureScheduleInput(reservation, '2026-12-07T01:00:00Z').reason, 'past_event');
 });
 
+test('yearless reservation date fields are bounded and cross New Year with a verified sent date', () => {
+  const sms = '12월 31일 목요일\n예약 날짜：1월 2일(토)\n예약 시간：09시30분\n오전 9:09';
+  assert.equal(captureScheduleInput(sms, '2026-12-31T01:00:00Z').startsAt, '2027-01-02T09:30:00+09:00');
+  for (const text of [
+    sms.replace('31일 목요일', '31일 금요일'),
+    sms.replace('1월 2일(토)', '1월 2일(금)'),
+    sms.replace('1월 2일(토)', '2월 30일'),
+    sms.replace('09시30분', '09시70분'),
+    sms.replace('09시30분', '9시'),
+    sms.replace('오전 9:09', '오후 2:00\n오전 9:09'),
+  ]) {
+    assert.equal(captureScheduleInput(text, '2026-12-31T01:00:00Z').kind, 'review', text);
+  }
+  assert.equal(captureScheduleInput(sms, '2027-01-02T01:00:00Z').reason, 'past_event');
+  const cropped = '예약날짜:12월 7일\n예약시간:오전 9시 30분';
+  assert.equal(captureScheduleInput(cropped, '2026-12-03T01:00:00Z').startsAt, '2026-12-07T09:30:00+09:00');
+  assert.equal(captureScheduleInput(cropped, '2026-07-01T01:00:00Z').kind, 'review');
+});
+
 const cardNow = '2026-11-28T08:19:00Z';
 const bookingCard = '예시 바버숍\n예약이 확정되었습니다\n내 예약은 네이버마이에서 찾을 수 있어요. 바로가기\n예시 바버숍\n11. 29. (일) 오후 1:00\n실장 예시\n놓치면 아까운 혜택!\n광고 업체 AD\n상품 13,900원\n광고 가격 3,500원';
 test('compact confirmed booking uses the venue and weekday-checked Korean date, not the advert', () => {

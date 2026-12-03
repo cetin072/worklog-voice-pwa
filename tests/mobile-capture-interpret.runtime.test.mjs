@@ -75,6 +75,30 @@ test('chat appointment keeps message time separate from the agreed start and ret
   assert.equal(cancelled.kind, 'review');
 });
 
+test('a reservation SMS becomes a schedule with the evidence sent by the installed app', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-03T00:10:00Z') });
+  const { calls } = endpoint(t);
+  const sms = [
+    '12월 3일 목요일', '[Web발신]', '예시 고객님!', '예약날짜:12월07일', '예약시간:09시30분',
+    '★예약날짜와 시간을 확인해주세요!', '★변경/취소 요청은 콜센터로 꼭', '연락바랍니다.',
+    '■주소: 예시시 중앙대로 606', '■주차: 건물 뒤편 우회 진입', '[예시 기관]', 'MMS', '오전 9:09',
+    '입력할 수 없는 대화방입니다',
+  ];
+  const decision = await interpretCapture(makeLines(sms), token);
+  assert.equal(decision.kind, 'schedule');
+  assert.equal(decision.reason, 'labeled_event');
+  assert.equal(decision.startsAt, '2026-12-07T09:30:00+09:00');
+  assert.equal(decision.title, '방문 예약');
+  assert.equal(decision.description, '주소: 예시시 중앙대로 606');
+  assert.equal(calls.length, 1);
+  assert.doesNotMatch(JSON.stringify(calls), /예시 고객님|예시 기관|주차/);
+
+  for (const extra of ['예약이 취소되었습니다.', '예약시간:14시30분', '내일 오후 2시에 방문']) {
+    const changed = await interpretCapture(makeLines([...sms.slice(0, -3), extra, ...sms.slice(-3)]), token);
+    assert.equal(changed.kind, 'review', extra);
+  }
+});
+
 test('offline or outdated server uses the installed interpretation, and ID records do not leave the device', async t => {
   const { calls, makeOldServer } = endpoint(t);
   makeOldServer();
