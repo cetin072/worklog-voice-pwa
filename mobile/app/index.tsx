@@ -358,14 +358,17 @@ const ANDROID_TOUCH_SMOKE_BRIEFING: MobileBriefing = {
   schedules: { today: [{ scheduleId: '22222222-2222-4222-8222-222222222222', title: '검수용 일정: 긴 제목 줄바꿈과 알림 버튼 확인', startsAt: `${seoulTodayKey()}T10:00:00+09:00`, status: 'confirmed' }], upcoming: [], total: 1 },
 };
 
-function HomeHeader({ onOpenRecordSearch, onOpenSettings, palette }: {
-  onOpenRecordSearch(): void; onOpenSettings(): void; palette: HomePalette;
+function HomeHeader({ onOpenRecordSearch, onOpenSettings, palette, showWorkspace }: {
+  onOpenRecordSearch(): void; onOpenSettings(): void; palette: HomePalette; showWorkspace: boolean;
 }) {
   const styles = useThemeStyles(themedStyles);
   return <View style={styles.header}>
     <View style={styles.headerBrand}>
       <Image accessible={false} source={require('../assets/icons/worklog-launcher-1024.png')} style={styles.headerMark} />
-      <Text accessibilityRole="header" style={[styles.headerTitle, { color: palette.text }]}>업무수첩</Text>
+      <View style={styles.headerCopy}>
+        {showWorkspace ? <Text style={[styles.headerSubtitle, { color: palette.muted }]}>나의 개인 업무공간</Text> : null}
+        <Text accessibilityRole="header" style={[styles.headerTitle, { color: palette.text }]}>업무수첩</Text>
+      </View>
     </View>
     <View style={styles.headerActions}>
       <Pressable accessibilityRole="button" accessibilityLabel="과거 업무 검색" style={styles.iconTarget} onPress={onOpenRecordSearch}>
@@ -1470,7 +1473,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
   return <HomeReminderStatus client={client} briefing={briefing} scope={session.user.id} refreshKey={`${screen}:${briefingNow}:${Boolean(reminderTarget)}`}><View style={[styles.page, { paddingTop: insets.top }]}><KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}><View style={styles.authenticatedShell}><View style={styles.contentPane}><ScrollView ref={scrollRef} style={styles.contentScroll} onTouchStart={captureExpanded ? () => setCaptureExpanded(false) : undefined} contentContainerStyle={[styles.scroll, { paddingBottom: showQuickVoice ? 88 : 16 }]}
     refreshControl={screen === 'home' ? <RefreshControl refreshing={briefingBusy} onRefresh={() => void refreshBriefing()} tintColor={homeColors.accent} colors={[homeColors.accent]} /> : undefined}
     keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled">
-    <HomeHeader palette={homeColors} onOpenRecordSearch={() => { setSearchReturn(screen === 'work' ? 'work' : 'home'); setScreen('recordSearch'); }}
+    <HomeHeader palette={homeColors} showWorkspace={screen === 'home'} onOpenRecordSearch={() => { setSearchReturn(screen === 'work' ? 'work' : 'home'); setScreen('recordSearch'); }}
       onOpenSettings={() => setScreen('settings')} />
     {savedReminder && !savedReminder.transient && !(screen === 'home' && matchingDirectReminder) ? <View style={[styles.card, { backgroundColor: homeColors.surface }]}><Text accessibilityLiveRegion="polite" style={{ color: homeColors.text }}>{savedReminder.message}</Text><View style={styles.statusActions}>
       {savedReminder.voiceSchedule && savedReminder.target.scheduleId ? <Button title={savedReminder.nameSuggestion ? `${savedReminder.nameSuggestion.name} 적용` : '일정 수정'} onPress={() => void openScheduleEditor({ id: savedReminder.target.scheduleId!, title: savedReminder.target.title }, undefined, savedReminder.nameSuggestion?.title)} /> : null}
@@ -1835,7 +1838,9 @@ const themedStyles = createThemedStyles(mobileTheme => {
   header: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   headerBrand: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 9 },
   headerMark: { width: 30, height: 30, borderRadius: 7 },
-  headerTitle: { fontSize: 21, fontWeight: '800', flexShrink: 1 },
+  headerCopy: { minWidth: 0, flexShrink: 1 },
+  headerSubtitle: { fontSize: 11, fontWeight: '500' },
+  headerTitle: { fontSize: 21, fontWeight: '800' },
   headerActions: { flexDirection: 'row' },
   iconTarget: { width: homeControl, minHeight: homeControl, alignItems: 'center', justifyContent: 'center' },
   loginHero: { gap: mobileTheme.spacing.compact, padding: mobileTheme.spacing.compact },

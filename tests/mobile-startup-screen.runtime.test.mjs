@@ -23,6 +23,7 @@ function harness(viewport={width:393,height:768}){
      return {jsx,jsxs:jsx,Fragment:'Fragment'};
    }
    if (name==='expo-status-bar') return {StatusBar:'StatusBar'};
+   if (name==='react-native-safe-area-context') return {SafeAreaView:'SafeAreaView'};
    if (name.endsWith('.jpg')) return new URL(name,sourceUrl).href;
    return mobileUiMock(name,native)??requireTestDependency(name);
  }
@@ -30,22 +31,27 @@ function harness(viewport={width:393,height:768}){
  return {render(props={}){cursor=0;ec=0;return module.exports.StartupScreen(props);},expire(){for(const fn of [...timers]){timers.delete(fn);fn();}},get pending(){return timers.size;}};
 }
 function flatten(node){return !node||typeof node!=='object'?[]:[node,...[node.props?.children].flat(Infinity).flatMap(flatten)];}
-test('startup shows the approved headline and the current stage before the artwork',()=>{
+test('startup shows the brand above the artwork and puts progress below the artwork inside the safe area',()=>{
  const h=harness();
  const stages=[
    ['account','내 업무공간에 연결하고 있어요'],
    ['briefing','오늘의 업무와 일정을 준비하고 있어요'],
  ];
  for(const [stage,message] of stages){
-   const nodes=flatten(h.render({stage}));
+   const screen=h.render({stage});
+   assert.equal(screen.type,'SafeAreaView');
+   const nodes=flatten(screen);
    const artwork=nodes.find(n=>n.type==='Image');
    assert.equal(artwork?.props.source,artworkUrl);
    assert.deepEqual(nodes.filter(n=>n.type==='Text').map(n=>n.props.children),[
-     '나의 개인 업무공간','업무수첩','당신의 하루를 놓치지 않도록.',message,
+     '업무수첩','당신의 하루를 놓치지 않도록.',message,
    ]);
    const status=nodes.find(n=>n.props.accessibilityLiveRegion==='polite');
    assert.equal(status?.props.children,message);
-   assert.ok(nodes.indexOf(status)<nodes.indexOf(artwork));
+   const [hero,footer]=nodes.find(n=>n.type==='ScrollView').props.children;
+   assert.equal(hero.props.style.flexGrow,1);
+   assert.ok(flatten(hero).includes(artwork));
+   assert.ok(flatten(footer).includes(status));
  }
 });
 test('startup constrains the illustration to the viewport on a short phone and a wide display',()=>{
@@ -67,4 +73,5 @@ test('slow restore shows retry, retry resets spinner and watchdog without an art
 test('failure has retry and logout, never a spinner; initial screen does not fabricate empty schedules',()=>{
  const h=harness();const tree=h.render({error:'offline',onRetry(){},onSignOut(){}});const nodes=flatten(tree);
  assert.ok(nodes.some(n=>n.props?.title==='다시 시도'));assert.ok(nodes.some(n=>n.props?.title==='로그아웃'));assert.equal(nodes.some(n=>n.type==='Spinner'),false);
+ assert.ok(nodes.findIndex(n=>n.props?.title==='다시 시도')<nodes.findIndex(n=>n.type==='Image'));
 });
