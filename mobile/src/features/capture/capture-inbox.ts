@@ -2,11 +2,19 @@ import type { SavedWorklog } from '@/src/platform/worklog-api';
 import type { CaptureDecision } from '../../../../netlify/shared/capture-schedule-input.mjs';
 
 type CaptureDetails = { title: string; dueDate: string; dueTime: string };
+export type CaptureSuggestion = CaptureDecision & { kind: 'schedule' | 'task' };
 export type CaptureEntry = {
   hash: string; uri?: string; owner: string | null; requestId: string; recordedAt: string;
   details?: CaptureDetails; restartDetails?: CaptureDetails; decision?: CaptureDecision; saved?: SavedWorklog; undone?: boolean; paused?: boolean; reminderWarning?: string; reviewContentApplied?: boolean;
+  suggestion?: CaptureSuggestion;
 };
 type Storage = { getItem(key: string): Promise<string | null>; setItem(key: string, value: string): Promise<void> };
+function attachReviewImage(entry: CaptureEntry, uri?: string): CaptureEntry {
+  if (!uri || !entry.saved || entry.undone || entry.uri || entry.decision?.kind !== 'review'
+    || entry.saved.scheduleCreated || entry.details?.dueDate || entry.details?.dueTime) return entry;
+  // Re-read the newly shared copy against current rules while retaining the save receipt.
+  return { ...entry, uri, suggestion: undefined };
+}
 /** Single serialized owner, encrypted backing store. No image bytes or full OCR in ledger. */
 export function createCaptureInbox(storage: Storage, newRegistrationId?: () => string) {
   let tail: Promise<unknown> = Promise.resolve();
@@ -22,8 +30,13 @@ export function createCaptureInbox(storage: Storage, newRegistrationId?: () => s
   return {
     receive(image: { hash: string; uri: string }, owner: string | null): Promise<CaptureEntry> { return serial(async () => {
       const rows = await read();
-      const old = rows.find(x => x.hash === image.hash && x.owner === owner);
-      if (old) return old;
+      const index = rows.findIndex(x => x.hash === image.hash && x.owner === owner);
+      if (index >= 0) {
+        const old = rows[index];
+        const entry = attachReviewImage(old, image.uri);
+        if (entry === old) return old;
+        rows[index] = entry; await storage.setItem(key, JSON.stringify(rows)); return entry;
+      }
       // Retain dedupe tombstones; never silently evict an uncertain save.
       if (rows.length >= 300) throw new Error('CAPTURE_INBOX_FULL');
       const entry: CaptureEntry = { ...image, owner, requestId: `capture-${image.hash}`, recordedAt: new Date().toISOString() };
@@ -58,8 +71,17 @@ export function createCaptureInbox(storage: Storage, newRegistrationId?: () => s
       rows[index] = entry; await storage.setItem(key, JSON.stringify(rows)); return entry;
     }); },
     claim(hash: string, owner: string) { return serial(async () => {
-      const rows = await read(); const old = rows.find(x => x.hash === hash && x.owner === owner);
-      if (old) { const anonymous = rows.findIndex(x => x.hash === hash && x.owner === null); if (anonymous >= 0) rows.splice(anonymous,1); await storage.setItem(key,JSON.stringify(rows)); return old; }
+      const rows = await read();
+      const existing = rows.findIndex(x => x.hash === hash && x.owner === owner);
+      const anonymous = rows.findIndex(x => x.hash === hash && x.owner === null);
+      if (existing >= 0) {
+        const old = rows[existing];
+        if (anonymous < 0) return old;
+        const entry = attachReviewImage(old, rows[anonymous].uri);
+        rows[existing] = entry;
+        rows.splice(anonymous, 1);
+        await storage.setItem(key, JSON.stringify(rows)); return entry;
+      }
       const entry = rows.find(x => x.hash === hash && x.owner === null);
       if (!entry) throw new Error('CAPTURE_ENTRY_MISSING');
       entry.owner = owner; await storage.setItem(key,JSON.stringify(rows));return entry;

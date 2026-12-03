@@ -65,6 +65,18 @@ test('a conflicting mail deadline returns only candidate dates, while explicit n
   assert.equal(note.date, '');
 });
 
+test('mail evidence keeps a date whose year and month markers were misread by OCR', async t => {
+  const { calls } = endpoint(t);
+  const rows = ['명단 제출 요청 (12/4(금)까지)', '보낸사람', '받는사람', '202614 122! 2일(수) 오후 433', '회신 기한: 12월 4일(금)까지'];
+  const accepted = await interpretCapture(makeLines(rows), token);
+  assert.equal(accepted.kind, 'task');
+  assert.equal(accepted.date, '2026-12-04');
+  assert.equal(accepted.time, '');
+  assert.ok(calls[0].lines.some(line => line.text.startsWith('202614')));
+  const mismatched = await interpretCapture(makeLines(rows.map(line => line.replace('2일(수)', '2일(목)'))), token);
+  assert.equal(mismatched.kind, 'review');
+});
+
 test('chat appointment keeps message time separate from the agreed start and retains cancellation cues', async t => {
   endpoint(t);
   const chat = ['2099년 11월 2일 월요일', '자료를 가져다 드리겠습니다', '오후 4:40', '내일 2시에 가지러 가겠습니다', '오후 4:41', '네, 내일 뵙겠습니다.', '오후 4:42'];
