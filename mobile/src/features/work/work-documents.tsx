@@ -17,6 +17,7 @@ import { DOCUMENT_MAX_BYTES, DOCUMENT_PAGE_SIZE, listDocuments, listWorkMemos, r
 type Props = {
   client: PlatformSupabaseClient; owner: string; scope: WorkScope; folders: WorkFolder[]; revision: string;
   notes: WorkOverview | null; busy: boolean;
+  createNoteRef: { current: (() => void) | null }; search: string;
   completedOnly?: boolean;
   onCompleteNote: (record: FolderRecord) => Promise<boolean>;
   onEditNote: (record: FolderRecord) => void;
@@ -46,11 +47,9 @@ function Action({ label, onPress, disabled = false, accessibilityLabel, danger =
   </Pressable>;
 }
 
-export function WorkDocuments({ client, owner, scope, folders, revision, notes, busy: parentBusy,
+export function WorkDocuments({ createNoteRef, search, client, owner, scope, folders, revision, notes, busy: parentBusy,
   completedOnly = false, onCompleteNote, onEditNote, onMoveNote, onDeleteNote, onConvertNote, onReminderNote, onAddDocumentTask }: Props) {
   const styles = useThemeStyles(themedStyles);
-  const [query, setQuery] = useState('');
-  const [search, setSearch] = useState('');
   const [page, setPage] = useState(emptyPage);
   const [memoRows, setMemoRows] = useState<MemoSummary[]>([]);
   const [memoPending, setMemoPending] = useState(true);
@@ -120,15 +119,15 @@ export function WorkDocuments({ client, owner, scope, folders, revision, notes, 
     return () => { current = false; };
   }, [client, owner, scope, notes, refresh, completedOnly]);
 
-  function submitSearch(value: string) {
-    const next = value.trim();
-    if (next === search) return;
-    listRun.current++;
+  useEffect(() => {
     setVisible(DOCUMENT_PAGE_SIZE);
     setPage(emptyPage);
-    setPending(true);
-    setSearch(next);
-  }
+  }, [search]);
+
+  useEffect(() => {
+    createNoteRef.current = completedOnly ? null : create;
+    return () => { createNoteRef.current = null; };
+  }, [createNoteRef, completedOnly, scope, busy, parentBusy]);
 
   async function more() {
     if (rows.length >= visible + DOCUMENT_PAGE_SIZE || !page.more) {
@@ -172,6 +171,7 @@ export function WorkDocuments({ client, owner, scope, folders, revision, notes, 
   }
 
   function create() {
+    if (locked.current || busy || parentBusy) return;
     setPageError('');
     setDirty(false);
     setShowTitle(false);
@@ -316,14 +316,6 @@ export function WorkDocuments({ client, owner, scope, folders, revision, notes, 
 
   const loading = pending || (!completedOnly && (memoPending || !notes));
   return <View style={styles.list}>
-    {completedOnly ? null : <>
-    <View style={styles.row}>
-      <TextInput accessibilityLabel="메모·자료 검색" placeholder="제목·본문 검색" value={query} maxLength={160}
-        onChangeText={setQuery} onSubmitEditing={() => submitSearch(query)} returnKeyType="search" style={[styles.input, styles.search]} />
-      <Action label="검색" onPress={() => submitSearch(query)} />
-      {search ? <Action label="초기화" onPress={() => { setQuery(''); submitSearch(''); }} /> : null}
-    </View>
-    <View style={styles.sectionHead}><Action label="＋ 새 메모" accessibilityLabel="새 메모" onPress={create} disabled={busy || parentBusy} /></View></>}
     {listError || memoError ? <View><Text accessibilityLiveRegion="polite" style={styles.error}>{[listError, memoError].filter(Boolean).join('\n')}</Text><Action label="다시 조회" onPress={() => setRefresh(value => value + 1)} /></View> : null}
     {notice ? <Text accessibilityLiveRegion="polite" style={styles.muted}>{notice}</Text> : null}
     {undo ? <View style={styles.undoRow}>
@@ -348,7 +340,6 @@ export function WorkDocuments({ client, owner, scope, folders, revision, notes, 
           {value.folder_id ? <Text numberOfLines={1} style={styles.folderCaption}>{folderPath(folders, value.folder_id)}</Text> : null}
         </Pressable>
         {completedOnly ? <Action label="되돌리기" accessibilityLabel={`${value.title} 되돌리기`} disabled={busy || parentBusy} onPress={() => void finish(row)} /> : <>
-          <Action label="관리" accessibilityLabel={`${value.title} 메뉴`} disabled={busy || parentBusy} onPress={() => setMenu(row)} />
           <RecordCompleteButton label={`${value.title} 완료`} disabled={busy || parentBusy} onPress={() => void finish(row)} />
         </>}
       </View>;
@@ -383,9 +374,11 @@ export function WorkDocuments({ client, owner, scope, folders, revision, notes, 
               : opened.mode === 'task' ? '할 일로 추가' : '메모·자료'}</Text>
             {opened.mode === 'edit'
               ? <Action label={busy ? '처리 중…' : '저장'} onPress={() => void save(opened.document)} disabled={busy} />
-              : opened.mode === 'read' && !completedOnly ? <View style={styles.row}>
-                <Action label="편집" onPress={() => { setShowTitle(true); setOpened({ mode: 'edit', document: opened.document }); }} />
-              </View> : null}
+              : (opened.mode === 'read' || opened.mode === 'note') && !completedOnly ? <Action label="관리" onPress={() => {
+                  const current = opened.mode === 'note' ? {kind: 'note' as const, value: opened.note}
+                    : rows.find(row => row.kind === 'document' && row.value.id === opened.document.id);
+                  if (current) { setOpened(null); setMenu(current); }
+                }} /> : null}
           </View>
           {pageError ? <Text accessibilityLiveRegion="polite" style={[styles.error, styles.pageNotice]}>{pageError}</Text> : null}
           {opened.mode === 'loading' ? pageError

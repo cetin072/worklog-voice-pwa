@@ -60,7 +60,7 @@ test('document editor imports a long file, retains it after save failure, then o
     './work-documents-store': mock,
   });
   let converted, task;
-  const props = { client: {}, owner: 'owner', scope: 'project', folders: [{ id: 'project', name: '기획' }], revision: '0',
+  const props = { search:'', createNoteRef:{current:null}, client: {}, owner: 'owner', scope: 'project', folders: [{ id: 'project', name: '기획' }], revision: '0',
     onCompleteNote: async row => { completedNote = row.id; return true; }, notes: { records: [], total_count: 0 }, onConvertNote: row => { converted = row.id; },
     onAddDocumentTask: async row => { task = row.id; },
   };
@@ -77,7 +77,7 @@ test('document editor imports a long file, retains it after save failure, then o
     input('전화 메모 열기').props.onPress();
     assert.match(nativeWords(render()), /최소 주문량 문의/);
     button('닫기').props.onPress();
-    input('전화 메모 메뉴').props.onPress();
+    input('전화 메모 열기').props.onPress();button('관리').props.onPress();
     assert.ok(input('전화 메모 완료'));
     button('할 일로 전환').props.onPress();
     assert.equal(converted, 'note');
@@ -85,7 +85,7 @@ test('document editor imports a long file, retains it after save failure, then o
     await tick();
     assert.equal(completedNote, 'note');
     assert.equal(input('전화 메모 열기'), undefined);
-    input('새 메모').props.onPress();
+    props.createNoteRef.current();
     assert.equal(input('메모 제목'), undefined);
     button('파일 가져오기').props.onPress();
     await tick();
@@ -107,8 +107,7 @@ test('document editor imports a long file, retains it after save failure, then o
     button('가격 정책').props.onPress();
     assert.deepEqual(scroll, { y: 48000, animated: true });
     button('닫기').props.onPress();
-    input('메모·자료 검색').props.onChangeText('최소 주문량');
-    button('검색').props.onPress();
+    props.search = '최소 주문량';
     render();
     await h.effects();
     assert.deepEqual(queries.at(-1), { owner: 'owner', scope: 'project', query: '최소 주문량' });
@@ -117,10 +116,10 @@ test('document editor imports a long file, retains it after save failure, then o
     input('긴 기획안 열기').props.onPress();
     await tick();
     assert.match(nativeWords(render()), /목차/);
-    button('편집').props.onPress();
+    button('관리').props.onPress();button('편집').props.onPress();await tick();
     assert.equal(input('메모 본문').props.value, text);
     button('닫기').props.onPress();
-    input('긴 기획안 메뉴').props.onPress();
+    input('긴 기획안 열기').props.onPress();await tick();button('관리').props.onPress();
     button('할 일로 추가').props.onPress();
     await tick();
     button('할 일 추가').props.onPress();
@@ -128,7 +127,7 @@ test('document editor imports a long file, retains it after save failure, then o
     assert.equal(task, 'document');
     assert.equal(current.body, text);
     const deleteFromList = async () => {
-      input('긴 기획안 메뉴').props.onPress();
+      input('긴 기획안 열기').props.onPress();await tick();button('관리').props.onPress();
       button('삭제').props.onPress();
       await tick();
     };
