@@ -7,7 +7,10 @@ const mailField = /^(?:[•●▪■※*·-]\s*)?(?:회신|제출|접수|신청|
 const MAIL_SENT_DATE = /^(20\d{2})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일(?:\s*\(([월화수목금토일])(?:요일)?\))?(?=\s|$)/;
 const MAIL_OCR_SENT_DATE = /^(20\d{2})(?:\s*년\s*|[0-9A-Za-z!?|]{0,3}\s+)(\d{1,2})(?:\s*월\s*|[0-9A-Za-z!?|]{0,3}\s+)(\d{1,2})\s*일\s*\(([월화수목금토일])(?:요일)?\)(?=\s|$)/;
 const DATE_SHAPE = /\d{1,4}\s*[년월./-]\s*\d{1,2}|[월화수목금토일]요일|\d{1,2}\s*시|\d{1,2}\s*:\s*\d{2}/;
-const ACTION_OR_CONTEXT = /회의|미팅|약속|면담|상담|방문|만나|교육|행사|예약|식사|출발|도착|포럼|워크숍|강연|세미나|등록|설명회|박람회|공연|장소|주소|받기|수령|전달|제출|회신|기한|마감|확정|완료|메모|참고|갖다\s*드리|찾으러|가지러|가져다|뵙|뵐게|취소|변경|연기|미뤄|미루|아니고|대신|어때|어떨|할까|가능|괜찮|없(?:어|습|음|던)|끝났|(?:안|못)\s*(?:가|갈|해|하|할|오)|하지\s*(?:않|말)|[?？]/;
+// Keep the same appointment and change cues for evidence selection and classification.
+export const CAPTURE_EVENT = /회의|미팅|약속|면담|상담|방문|만나|교육|행사|예약|식사|출발|도착|뵙|뵐|봬|뵈/;
+export const CAPTURE_CHANGE = /취소|변경|연기|미뤄|미루|미룰|미룹|안\s*만나|없던\s*일|안\s*하기|하지\s*(?:말|않)|없(?:어|습|음)|안\s*(?:해|하|가|갈|할)|못\s*(?:가|해|하|뵙|뵐|봬|뵈|만나|와|오)|완료|끝났|아니고|대신|어때|어떨|할까|가능|괜찮|까요|[?？]/;
+const ACTION_OR_CONTEXT = /포럼|워크숍|강연|세미나|등록|설명회|박람회|공연|장소|주소|받기|수령|전달|제출|회신|기한|마감|확정|메모|참고|갖다\s*드리|찾으러|가지러|가져다|없던|안\s*오|못\s*(?:갈|할)/;
 const CAPTURE_MARKER = /^(?:유효\s*기간|용량\s*[:：]|놓치면\s*아까운\s*혜택|광고|AD\b|스폰서|추천 상품|.*\.(?:pdf|hwp[x]?|doc[x]?|xls[x]?|ppt[x]?|zip)$)/i;
 const PRIVATE_ID_ROW = /주민\s*등록\s*번호|외국인\s*등록\s*번호|\b\d{6}\s*[-–]\s*\d{7}\b|(?:계좌|카드|여권)\s*번호/;
 const PLATE_FIELD = /^[^\p{L}\p{N}]*(?:자동차|차량)\s*(?:등록\s*)?번호/u;
@@ -55,7 +58,7 @@ export function selectCaptureEvidence(input) {
         || (index > from && index < from + 10 && matchCaptureMailSentDate(raw))
         || /원본\s*메일|전달된\s*(?:메일|메시지)/.test(raw) || sender.test(raw)
         || mailKeys.includes(index) || (mailKeys.includes(index - 1) && clockOrDate(raw))
-      : clockOrDate(raw) || ACTION_OR_CONTEXT.test(raw) || CAPTURE_MARKER.test(raw)
+      : clockOrDate(raw) || CAPTURE_EVENT.test(raw) || CAPTURE_CHANGE.test(raw) || ACTION_OR_CONTEXT.test(raw) || CAPTURE_MARKER.test(raw)
         || keepCaptureNoticeLine(raw, text[index - 1] || '')
         || (booking >= 0 && index > booking && index <= booking + 4)
         || (index > 0 && /(?:일시|시간|날짜|주소|장소)\s*[:：]\s*$/.test(text[index - 1]));

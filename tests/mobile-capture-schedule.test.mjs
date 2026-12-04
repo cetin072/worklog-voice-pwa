@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
 import { readFileSync } from 'node:fs';
+import { readCaptureEvidence, selectCaptureEvidence } from '../netlify/shared/capture-evidence.mjs';
 import { captureScheduleInput } from '../netlify/shared/capture-schedule-input.mjs';
 import { extractScheduleFromText } from '../netlify/shared/schedule-extract.mjs';
 import { classifyWorklogAction } from '../netlify/shared/action-engine-v1.mjs';
@@ -163,6 +164,51 @@ test('relative day uses chat date, never capture date or message clock', () => {
   const value=captureScheduleInput('2026년 11월 2일 월요일\n오후 11:30\n내일 오후 3시 회사에서 회의',now);
   assert.equal(value.kind,'schedule');assert.equal(value.date,'2026-11-03');assert.equal(value.time,'15:00');
   assert.equal(captureScheduleInput('오후 11:30\n내일 오후 3시 회의',now).kind,'review');
+});
+test('chat confirmations, changes and repeated dates agree on the device and server', async (t) => {
+  const capturedAt = '2026-12-04T21:00:00+09:00';
+  const header = '2026년 12월 4일 금요일';
+  const appointment = '내일 오전 11시';
+  const startsAt = '2026-12-05T11:00:00+09:00';
+  const changed = 'changed_or_multiple_conversations';
+  const ambiguous = 'ambiguous_date_or_time';
+  const cases = [
+    { lines: [header, appointment, '거기서 뵙겠습니다'], startsAt },
+    { lines: [header, appointment, '거기서 뵐게요'], startsAt },
+    { lines: [header, appointment, '거기서 뵐 예정입니다'], startsAt },
+    { lines: [header, appointment, '거기서 뵈어요'], startsAt },
+    { lines: [header, appointment, '네 내일 봬요'], startsAt },
+    { lines: [header, appointment, '네 내일 만나요'], startsAt },
+    { lines: [header, '내일 11시', '네 내일 봬요'], startsAt },
+    { lines: [header, appointment, '거기서 못 뵙겠습니다'], reason: changed },
+    { lines: [header, appointment, '내일은 못 봬요'], reason: changed },
+    { lines: [header, appointment, '거기서 뵐까요'], reason: changed },
+    { lines: [header, appointment, '뵐 수 있을까요'], reason: changed },
+    { lines: [header, appointment, '거기서 만날까요'], reason: changed },
+    { lines: [header, appointment, '거기서 만나요', '못 와요'], reason: changed },
+    { lines: [header, appointment, '거기서 만나요', '다음주로 미룰게요'], reason: changed },
+    { lines: [header, appointment, '거기서 만나요', '다음주로 미룹니다'], reason: changed },
+    { lines: [header, appointment, '모레 뵙겠습니다'], reason: ambiguous },
+    { lines: [header, appointment, '내일 3시에 뵙겠습니다'], reason: ambiguous },
+    { lines: [header, '오전 11시', '거기서 만나요'], reason: ambiguous },
+    { lines: [appointment, '거기서 뵙겠습니다'], reason: 'conversation_date_unknown' },
+  ];
+  for (const example of cases) {
+    await t.test(example.lines.join(' / '), () => {
+      const lines = [...example.lines, '오후 8:55'];
+      const evidence = readCaptureEvidence(selectCaptureEvidence(lines.map(text => ({ text }))));
+      for (const [path, input] of [['device', lines.join('\n')], ['server', evidence]]) {
+        const decision = captureScheduleInput(input, capturedAt);
+        if (example.startsAt) {
+          assert.equal(decision.kind, 'schedule', path);
+          assert.equal(decision.startsAt, example.startsAt, path);
+        } else {
+          assert.equal(decision.kind, 'review', path);
+          assert.equal(decision.reason, example.reason, path);
+        }
+      }
+    });
+  }
 });
 test('chat capture ignores attachment expiry and defaults an agreed pickup to the working-hours interpretation', () => {
   const chat = [

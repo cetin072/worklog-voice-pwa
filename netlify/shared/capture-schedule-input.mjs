@@ -1,10 +1,8 @@
-import { parseKoreanDateExpression, countKoreanDateSignals, parseKoreanTimeExpression, countKoreanTimeSignals } from './korean-date-core.mjs';
+import { parseKoreanDateExpression, koreanDateSignals, countKoreanDateSignals, parseKoreanTimeExpression, countKoreanTimeSignals } from './korean-date-core.mjs';
 import { extractScheduleFromText } from './schedule-extract.mjs';
-import { matchCaptureMailSentDate } from './capture-evidence.mjs';
+import { CAPTURE_EVENT as EVENT, CAPTURE_CHANGE as CHANGE, matchCaptureMailSentDate } from './capture-evidence.mjs';
 import { captureNoticeInput } from './capture-notice.mjs';
 
-const EVENT = /회의|미팅|약속|면담|상담|방문|만나|교육|행사|예약|식사|출발|도착/;
-const CHANGE = /취소|변경|연기|미뤄|미루|안\s*만나|없던\s*일|안\s*하기|하지\s*(?:말|않)|없(?:어|습|음)|안\s*(?:해|하|가|갈|할)|못\s*(?:가|해|하)|완료|끝났|아니고|대신|어때|어떨|할까|가능|괜찮|\?|？/;
 const DATE = /(20\d{2})\s*[년.\/-]\s*(\d{1,2})\s*[월.\/-]\s*(\d{1,2})일?/;
 const normalized = s => s.replace(/(20\d{2})[.\/-]\s*(\d{1,2})[.\/-]\s*(\d{1,2})\.?/g, '$1년 $2월 $3일')
   .replace(/오후\s*(1[3-9]|2[0-3])\s*시/g, '$1시');
@@ -315,6 +313,11 @@ function confirmedPickup(body, headers, now, review) {
     reason: 'labeled_event', transcript: title, status: '진행중', followUp: pickup.slice(0, 200) };
 }
 
+function hasOneDateExpression(text) {
+  const [first, ...rest] = koreanDateSignals(text, { policy: 'journal' });
+  return Boolean(first) && rest.every(({ raw }) => raw === first.raw);
+}
+
 /** Conservative capture input policy. Reuses date Core; never anchors chat dates to screenshot time. */
 export function captureScheduleInput(ocr, now = new Date().toISOString()) {
   const lines = String(ocr || '').split(/\r?\n/).map(x => x.normalize('NFKC').trim()).filter(Boolean);
@@ -363,13 +366,13 @@ export function captureScheduleInput(ocr, now = new Date().toISOString()) {
   }
   const anchor = header ? `${header[1]}-${header[2].padStart(2,'0')}-${header[3].padStart(2,'0')}T12:00:00+09:00` : now;
   if (!Number.isFinite(Date.parse(anchor))) return review('invalid_conversation_date');
-  if (countKoreanDateSignals(text, { policy: 'journal' }) !== 1) return review('ambiguous_date_or_time');
+  if (!hasOneDateExpression(text)) return review('ambiguous_date_or_time');
   const timeSignals = countKoreanTimeSignals(text);
   const parsed = parseKoreanTimeExpression(text);
   const datedChat = header && chatClock && /[월화수목금토일]요일/.test(headers[0])
     && checkedDateKey(+header[1], +header[2], +header[3], headers[0].match(/([월화수목금토일])요일/)?.[1]);
   const conversation = datedChat ? normalized(chatBody(clean.slice(clean.indexOf(headers[0]) + 1)).join(' ')) : '';
-  const chatText = countKoreanDateSignals(conversation, { policy: 'journal' }) === 1 ? conversation : '';
+  const chatText = hasOneDateExpression(conversation) ? conversation : '';
   const bare = chatText ? [...(parsed ? chatText.replace(parsed.raw, '') : chatText).matchAll(BARE_HOUR)] : [];
   if (timeSignals > 1 || bare.length > 1 || (timeSignals && bare.length)) return review('ambiguous_date_or_time');
   const parsedBare = parsed && parsed.hour <= 12 && timeSignals === 1
