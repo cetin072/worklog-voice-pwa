@@ -1,24 +1,34 @@
 import { shiftDay } from '../home/home-calendar-model';
 
 /** Dates are Seoul calendar days, never local/UTC instants. Weekdays: Monday=1, Sunday=7. */
-export type RepeatRule = { kind: 'daily' | 'weekly' | 'monthly' | 'yearly' | 'after-completion'; anchor: string; interval: number; weekdays: number[]; unit: 'day' | 'week' };
+export type RepeatRule = { kind: 'daily' | 'weekly' | 'monthly' | 'monthly-weekday' | 'yearly' | 'after-completion'; anchor: string; interval: number; weekdays: number[]; unit: 'day' | 'week'; ordinal?: number };
 export type RepeatRevision = { version: number; from: string; title: string; time: string; sourceScheduleId?: string; sourceScheduleIds?: string[]; rule: RepeatRule };
 export type OccurrenceState = { key: string; originalDate: string; dueDate: string; title?: string; time?: string; status: 'pending' | 'completed' | 'skipped'; completedOn: string | null; nextDate?: string | null };
 export type RepeatState = { revisions: RepeatRevision[]; pauses: { from: string; to: string | null }[]; endedOn: string | null; occurrences: Record<string, OccurrenceState> };
 export type RepeatingWork = { workRecordId: string; version: number; state: RepeatState };
 export type RepeatOccurrence = OccurrenceState & { workRecordId: string; title: string; time: string; ruleVersion: number };
-export const REPEAT_LABEL = { daily: '매일', weekly: '매주', monthly: '매월', yearly: '매년', 'after-completion': '완료 후' } as const;
+export const REPEAT_LABEL = { daily: '매일', weekly: '매주', monthly: '매월', 'monthly-weekday': '매월', yearly: '매년', 'after-completion': '완료 후' } as const;
+export const REPEAT_WEEKDAYS = ['월','화','수','목','금','토','일'] as const;
+export const REPEAT_ORDINALS = ['첫째','둘째','셋째','넷째','다섯째'] as const;
+
+export function repeatRuleLabel(rule: RepeatRule) {
+  if (rule.kind !== 'monthly-weekday') return REPEAT_LABEL[rule.kind];
+  const cadence = rule.interval > 1 ? `${rule.interval}개월마다` : '매월';
+  return `${cadence} ${REPEAT_ORDINALS[(rule.ordinal ?? 0) - 1]} ${REPEAT_WEEKDAYS[rule.weekdays[0] - 1]}요일`;
+}
 
 export function validDay(day: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(day) && Number(day.slice(0,4)) >= 1900 && Number(day.slice(0,4)) <= 2199 && Number.isFinite(Date.parse(day + 'T12:00:00Z')) && new Date(day + 'T12:00:00Z').toISOString().slice(0,10) === day;
 }
 const dayNumber = (day: string) => Date.parse(day + 'T12:00:00Z') / 86400000;
-const weekday = (day: string) => (new Date(day + 'T12:00:00Z').getUTCDay() + 6) % 7 + 1;
+export const repeatWeekday = (day: string) => (new Date(day + 'T12:00:00Z').getUTCDay() + 6) % 7 + 1;
+export const repeatWeekdayOrdinal = (day: string) => Math.ceil(Number(day.slice(8)) / 7);
 const month = (day: string) => Number(day.slice(0,4)) * 12 + Number(day.slice(5,7));
 const lastDay = (day: string) => new Date(Date.UTC(Number(day.slice(0,4)),Number(day.slice(5,7)),0)).getUTCDate();
 export function validateRule(rule: RepeatRule) {
   if (!Object.hasOwn(REPEAT_LABEL, rule.kind) || !validDay(rule.anchor) || !Number.isInteger(rule.interval) || rule.interval < 1 || rule.interval > 365) throw new Error('반복 주기와 시작일을 확인해주세요.');
   if (!Array.isArray(rule.weekdays) || rule.weekdays.some(d => !Number.isInteger(d) || d < 1 || d > 7) || (rule.kind === 'weekly' && !rule.weekdays.length)) throw new Error('반복 요일을 선택해주세요.');
+  if (rule.kind === 'monthly-weekday' && (rule.weekdays.length !== 1 || rule.ordinal == null || !Number.isInteger(rule.ordinal) || rule.ordinal < 1 || rule.ordinal > 5)) throw new Error('매월 반복할 순서와 요일을 선택해주세요.');
   if (!['day','week'].includes(rule.unit)) throw new Error('반복 단위를 확인해주세요.');
   return rule;
 }
@@ -27,9 +37,11 @@ export function matchesRule(rule: RepeatRule, date: string) {
   const days = dayNumber(date) - dayNumber(rule.anchor);
   if (rule.kind === 'daily') return days % rule.interval === 0;
   if (rule.kind === 'weekly') {
-    const monday = dayNumber(rule.anchor) - weekday(rule.anchor) + 1;
-    return Math.floor((dayNumber(date) - monday) / 7) % rule.interval === 0 && rule.weekdays.includes(weekday(date));
+    const monday = dayNumber(rule.anchor) - repeatWeekday(rule.anchor) + 1;
+    return Math.floor((dayNumber(date) - monday) / 7) % rule.interval === 0 && rule.weekdays.includes(repeatWeekday(date));
   }
+  if (rule.kind === 'monthly-weekday') return (month(date) - month(rule.anchor)) % rule.interval === 0
+    && repeatWeekdayOrdinal(date) === rule.ordinal && repeatWeekday(date) === rule.weekdays[0];
   if (rule.kind === 'monthly') return (month(date) - month(rule.anchor)) % rule.interval === 0 && Number(date.slice(8)) === Math.min(Number(rule.anchor.slice(8)),lastDay(date));
   if (rule.kind === 'yearly') return (Number(date.slice(0,4)) - Number(rule.anchor.slice(0,4))) % rule.interval === 0 && date.slice(5,7) === rule.anchor.slice(5,7) && Number(date.slice(8)) === Math.min(Number(rule.anchor.slice(8)),lastDay(date));
   return false;
@@ -103,4 +115,12 @@ export function repeatHistory(work: RepeatingWork, through: string): RepeatOccur
     rows.push(...repeatOccurrences(work,from,to));
   }
   return rows;
+}
+
+/** A fifth weekday can be more than 90 days away. Home still shows one upcoming row. */
+export function repeatOverviewRows(work: RepeatingWork, today: string): RepeatOccurrence[] {
+  const rule = work.state.revisions.at(-1)?.rule;
+  const days = rule?.kind === 'monthly-weekday' ? 366 : 90;
+  const through = shiftDay(today, days);
+  return repeatHistory(work, through > '2199-12-31' ? '2199-12-31' : through);
 }
