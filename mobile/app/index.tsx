@@ -12,8 +12,8 @@ import { TaejangModuleRequest } from '@/src/features/taejang/module-request';
 import { TaejangMenuGrid } from '@/src/ui/taejang-menu';
 import { HabitsScreen } from '@/src/features/habits/habits-screen';
 import { MyManagementScreen } from '@/src/features/management/my-management-screen';
-import { repeatHistory, repeatSummary } from '@/src/features/recurring/recurrence-model';
-import { seoulDate, shiftDay } from '@/src/features/home/home-calendar-model';
+import { repeatOverviewRows, repeatSummary } from '@/src/features/recurring/recurrence-model';
+import { seoulDate } from '@/src/features/home/home-calendar-model';
 import { LineIcon } from '@/src/ui/line-icon';
 import { HomeOverviewPanel } from '@/src/features/home/home-overview-panel';
 import { recordRowStyles as recordRowThemes } from '@/src/ui/record-row-styles';
@@ -784,6 +784,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
     manualSaveInFlight.current = true;
     manualDraftEpoch.current += 1;
     const wasRepeating = !!repeatRule;
+    const usesMonthlyWeekday = repeatRule?.kind === 'monthly-weekday';
     const original = manualInput.transcript.trim();
     if (repeatRule) {
       try { newRepeatState(original,{...repeatRule,anchor:manualInput.dueDate},manualInput.dueTime); }
@@ -845,12 +846,12 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
       setManualInput(emptyManualWorkInput());
       manualSaveSession.current.reset();
       setManualDraftNotice(localCleanupWarning);
-      setLastDirectSave(feedback);
-      if (feedback.scheduleId) { setNotificationScheduleId(feedback.scheduleId); setScheduleFocusReason('created'); }
+      setLastDirectSave(usesMonthlyWeekday ? null : feedback);
+      if (feedback.scheduleId && !usesMonthlyWeekday) { setNotificationScheduleId(feedback.scheduleId); setScheduleFocusReason('created'); }
       const dueLabel = formatSavedDue(feedback.dueStart);
-      showMessage(scheduleWarning || (feedback.scheduleCreated
+      showMessage(usesMonthlyWeekday ? '반복 업무 저장 완료' : scheduleWarning || (feedback.scheduleCreated
         ? `업무 저장 완료 · 일정 생성 완료${dueLabel ? ` · ${dueLabel}` : ''}${reminderWarning ? ` · ${reminderWarning}` : ''}`
-        : '업무 저장 완료'), scheduleWarning ? 'error' : 'success');
+        : '업무 저장 완료'), scheduleWarning && !usesMonthlyWeekday ? 'error' : 'success');
       setScreen('home');
       await refreshBriefing();
     }); } finally { manualSaveInFlight.current = false; }
@@ -1666,7 +1667,20 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
     {screen === 'subscriptions' ? <View style={styles.panel}><PanelHead eyebrow="내 업무공간" title="내 관리" onClose={() => setScreen(managementReturn)} />{client ? <MyManagementScreen expenses={<SubscriptionsScreen key={session.user.id} client={client} ownerId={session.user.id}/>} habits={<HabitsScreen client={client}/>} recurring={<View style={{gap:12}}>
       {recurring.error?<View><Text accessibilityLiveRegion="polite" style={styles.errorText}>{recurring.error}</Text><Button title="반복 업무 다시 확인" disabled={recurring.busy} onPress={()=>void recurring.retry()}/></View>:null}
       {recurring.notificationError?<Text style={styles.helpText}>{recurring.notificationError}</Text>:null}
-      {recurring.works.map(work=>{const revision=work.state.revisions.at(-1)!;const summary=repeatSummary(repeatHistory(work,shiftDay(seoulTodayKey(),90)),seoulTodayKey());return <Pressable key={work.workRecordId} accessibilityRole="button" accessibilityLabel={`${revision.title} 반복 상세`} style={[styles.card,{minHeight:48}]} onPress={()=>setRepeatDetail({workId:work.workRecordId})}><Text style={styles.taskTitle}>{revision.title}</Text><Text style={styles.taskMeta}>{work.state.endedOn?'종료됨 · 이력 보존':work.state.pauses.some(p=>!p.to)?'일시중지':`다음 예정 ${summary.nextDate||'기존 회차 처리 후 계산'}`}</Text><Text style={styles.taskMeta}>마지막 완료 {summary.lastCompleted||'없음'} · 지난 미완료 {summary.missed}건</Text></Pressable>;})}
+      {recurring.works.map(work => {
+        const revision = work.state.revisions.at(-1)!;
+        const today = seoulTodayKey();
+        const summary = repeatSummary(repeatOverviewRows(work, today), today);
+        const upcoming = summary.nextDate ? `다음 예정 ${summary.nextDate}`
+          : revision.rule.kind === 'monthly-weekday' ? '조회 기간에 다음 예정 없음' : '다음 예정 기존 회차 처리 후 계산';
+        const status = work.state.endedOn ? '종료됨 · 이력 보존' : work.state.pauses.some(p => !p.to) ? '일시중지' : upcoming;
+        return <Pressable key={work.workRecordId} accessibilityRole="button" accessibilityLabel={`${revision.title} 반복 상세`}
+          style={[styles.card, { minHeight: 48 }]} onPress={() => setRepeatDetail({ workId: work.workRecordId })}>
+          <Text style={styles.taskTitle}>{revision.title}</Text>
+          <Text style={styles.taskMeta}>{status}</Text>
+          <Text style={styles.taskMeta}>마지막 완료 {summary.lastCompleted || '없음'} · 지난 미완료 {summary.missed}건</Text>
+        </Pressable>;
+      })}
       {!recurring.loaded&&!recurring.error?<Text style={styles.helpText}>반복 업무를 불러오는 중…</Text>:null}
       {recurring.loaded&&!recurring.error&&!recurring.works.length?<Text style={styles.helpText}>기존 업무나 직접 입력에서 반복을 한 번 설정하세요. 오늘 회차는 홈에서 완료할 수 있습니다.</Text>:null}
       <Button title="반복업무 등록" onPress={()=>{setRepeatRule(r=>r||{kind:'weekly',anchor:manualInput.dueDate||seoulTodayKey(),interval:1,weekdays:[5],unit:'day'});setScreen('input');}}/>

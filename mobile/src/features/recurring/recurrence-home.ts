@@ -1,6 +1,5 @@
 import type { BriefingTask } from '@/src/platform/worklog-api';
-import { shiftDay } from '../home/home-calendar-model';
-import { repeatHistory, type RepeatingWork, type RepeatOccurrence } from './recurrence-model';
+import { repeatOverviewRows, type RepeatingWork, type RepeatOccurrence } from './recurrence-model';
 
 /** Adapter only: computed rows use Home's existing renderer; never persist a shadow WorkRecord. */
 export function recurringHomeProjection(structure: Record<'today'|'overdue'|'upcoming'|'undated', BriefingTask[]>, works: RepeatingWork[], today: string) {
@@ -9,7 +8,7 @@ export function recurringHomeProjection(structure: Record<'today'|'overdue'|'upc
   const occurrences=new Map<string,RepeatOccurrence>();
   for (const work of works) {
     let upcomingShown = false;
-    for (const row of repeatHistory(work,shiftDay(today,90))) {
+    for (const row of repeatOverviewRows(work, today)) {
       if(row.status!=='pending')continue;
       const bucket=row.dueDate<today?'overdue':row.dueDate===today?'today':'upcoming';
       // repeatHistory is ordered by due date. Home shows one future occurrence per work.

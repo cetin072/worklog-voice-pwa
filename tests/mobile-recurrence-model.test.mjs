@@ -4,6 +4,8 @@ import { register } from 'node:module';
 register('./helpers/mobile-ts-loader.mjs', import.meta.url);
 const m = await import('../mobile/src/features/recurring/recurrence-model.ts');
 const home = await import('../mobile/src/features/recurring/recurrence-home.ts');
+const { recurringCalendarEvents } = await import('../mobile/src/features/recurring/recurrence-calendar.ts');
+const { planRepeatReminders } = await import('../mobile/src/features/recurring/recurrence-reminder-plan.ts');
 const rule = (patch={}) => ({kind:'weekly',anchor:'2026-11-06',interval:1,weekdays:[5],unit:'day',...patch});
 const work = r => ({workRecordId:'w1',version:0,state:m.newRepeatState('청소',r)});
 const dates = (w,from,to) => m.repeatOccurrences(w,from,to).map(r=>r.dueDate);
@@ -21,6 +23,28 @@ test('매월31 말일 보정 후 복귀·윤년2/29와 연 반복',()=>{
  const annual=work(rule({kind:'yearly',anchor:'2024-02-29'}));
  assert.deepEqual(dates(annual,'2025-02-01','2025-03-01'),['2025-02-28']);
  assert.deepEqual(dates(annual,'2028-02-01','2028-03-01'),['2028-02-29']);
+});
+test('매월 몇째 요일은 시작일, 월 간격, 연도 경계와 다섯째 요일이 없는 달을 반영한다', () => {
+ const firstFriday = rule({kind:'monthly-weekday', anchor:'2026-11-07', ordinal:1});
+ assert.deepEqual(dates(work(firstFriday),'2026-11-01','2027-02-28'),['2026-12-04','2027-01-01','2027-02-05']);
+ const fourthThursday = rule({kind:'monthly-weekday', anchor:'2026-11-01', ordinal:4, weekdays:[4], interval:2});
+ assert.deepEqual(dates(work(fourthThursday),'2026-11-01','2027-03-31'),['2026-11-26','2027-01-28','2027-03-25']);
+ const fifthWednesday = rule({kind:'monthly-weekday', anchor:'2026-12-01', ordinal:5, weekdays:[3]});
+ assert.deepEqual(dates(work(fifthWednesday),'2026-12-01','2027-03-31'),['2026-12-30','2027-03-31']);
+ assert.equal(m.repeatRuleLabel(fifthWednesday),'매월 다섯째 수요일');
+ for (const patch of [{ordinal:undefined},{ordinal:0},{ordinal:6},{ordinal:2.5},{weekdays:[]},{weekdays:[3,4]}]) {
+   assert.throws(() => m.validateRule({...fifthWednesday,...patch}));
+ }
+});
+test('다섯째 요일은 홈에서 다음 한 건만, 월간 달력과 시간 알림에는 실제 회차만 표시한다', () => {
+ const w = work(rule({kind:'monthly-weekday', anchor:'2024-01-01', ordinal:5, weekdays:[3]}));
+ w.state.revisions[0].time = '14:00';
+ const today = '2024-02-01';
+ const { structure } = home.recurringHomeProjection({today:[], overdue:[], upcoming:[], undated:[]}, [w], today);
+ assert.deepEqual(structure.upcoming.map(row => row.dueKey), ['2024-05-29']);
+ assert.deepEqual(recurringCalendarEvents([w], '2024-04'), []);
+ assert.deepEqual(recurringCalendarEvents([w], '2024-05').map(row => row.starts_at), ['2024-05-29T14:00:00+09:00']);
+ assert.deepEqual(planRepeatReminders([w], 'owner', '2024-05-01', Date.parse('2024-05-01T00:00:00+09:00')).map(row => row.at), ['2024-05-29T14:00:00+09:00']);
 });
 test('8주 미완료와 다음 회차 독립, 미래 예정은 미완료 집계 제외',()=>{
  const rows=m.repeatOccurrences(work(rule({anchor:'2026-09-04'})),'2026-09-04','2026-10-30');
