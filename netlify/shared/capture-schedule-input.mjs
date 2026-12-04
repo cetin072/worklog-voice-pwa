@@ -1,6 +1,7 @@
 import { parseKoreanDateExpression, koreanDateSignals, countKoreanDateSignals, parseKoreanTimeExpression, countKoreanTimeSignals } from './korean-date-core.mjs';
 import { extractScheduleFromText } from './schedule-extract.mjs';
 import { CAPTURE_EVENT as EVENT, CAPTURE_CHANGE as CHANGE, matchCaptureMailSentDate } from './capture-evidence.mjs';
+import { CHAT_DATE, CHAT_CLOCK, readChatPlaces } from './capture-chat-place.mjs';
 import { captureNoticeInput } from './capture-notice.mjs';
 
 const DATE = /(20\d{2})\s*[년.\/-]\s*(\d{1,2})\s*[월.\/-]\s*(\d{1,2})일?/;
@@ -15,8 +16,6 @@ const SMS_SENT_CLOCK = /^(?:MMS\s+)?(?:오전|오후)\s*\d{1,2}\s*:\s*\d{2}$/i;
 const SMS_FOOTER = /^(?:MMS|SMS|입력할\s*수\s*없는\s*대화방입니다\.?)$/i;
 const START_VALUE = /^(20\d{2})년\s*(\d{1,2})월\s*(\d{1,2})일(?:\s*\(([월화수목금토일])(?:요일)?\))?\s+(.+)$/;
 const CLOCK = /\b(?:[01]?\d|2[0-3])\s*:\s*[0-5]\d\b/;
-const CHAT_DATE = /^20\d{2}\s*[년.\/-]\s*\d{1,2}\s*[월.\/-]\s*\d{1,2}\s*일?\.?(?:\s*[월화수목금토일]요일)?(?:\s*[>›»❯〉])?$/;
-const CHAT_CLOCK = /(?:^|\s)(?:오전|오후)\s*\d{1,2}:\d{2}$/;
 const BARE_HOUR = /(?<![\d가-힣])(?:1[0-2]|0?[1-9]|열\s*[한두]|한|두|세|네|다섯|여섯|일곱|여덟|아홉|열)\s*시(?!간|적)(?:\s*(?:반|\d+\s*분))?(?:\s*(?:쯤|경|에))?/g;
 const EXPIRY_DATE = String.raw`[~～]?\s*20\d{2}\s*[.년/-]\s*\d{1,2}\s*[.월/-]\s*\d{1,2}\s*[.일]?`;
 const FILE_EXPIRY = new RegExp(`^유효\\s*기간\\s*[:：]?\\s*(?:${EXPIRY_DATE})?$`);
@@ -318,16 +317,31 @@ function hasOneDateExpression(text) {
   return Boolean(first) && rest.every(({ raw }) => raw === first.raw);
 }
 
+function applyChatPlace(decision, place, review) {
+  if (!place || decision.kind !== 'schedule') return decision;
+  if (place.needsReview) {
+    const description = !place.corrected && place.names.length > 1
+      ? '장소 후보: ' + place.names.join(' / ').slice(0, 170) : '약속 장소를 확인해주세요.';
+    return review('ambiguous_chat_place', { title: '장소 확인 필요', date: decision.date, time: decision.time, description });
+  }
+  const title = place.names.length ? place.names[0] + ' 약속' : decision.title;
+  const description = place.address ? '주소: ' + place.address : '';
+  return { ...decision, title, transcript: title, description, followUp: description, reason: 'labeled_event' };
+}
+
 /** Conservative capture input policy. Reuses date Core; never anchors chat dates to screenshot time. */
 export function captureScheduleInput(ocr, now = new Date().toISOString()) {
   const lines = String(ocr || '').split(/\r?\n/).map(x => x.normalize('NFKC').trim()).filter(Boolean);
   if (!lines.length) throw new Error('CAPTURE_NO_TEXT');
-  const clean = lines.filter((line, index) => !FILE_METADATA.test(line) && !FILE_EXPIRY.test(line) && !CHAT_UI.test(line)
-    && !(/^유효\s*기간\s*[:：]?$/.test(lines[index - 1] || '') && FILE_EXPIRY_CONTINUATION.test(line)));
-  const headers = clean.filter(x => CHAT_DATE.test(x));
+  const isContent = (line, index) => !FILE_METADATA.test(line) && !FILE_EXPIRY.test(line) && !CHAT_UI.test(line)
+    && !(/^유효\s*기간\s*[:：]?$/.test(lines[index - 1] || '') && FILE_EXPIRY_CONTINUATION.test(line));
+  const clean = lines.filter(isContent);
+  const chatPlace = readChatPlaces(lines);
+  const content = chatPlace ? lines.filter((line, index) => !chatPlace.evidence.has(index) && isContent(line, index)) : clean;
+  const headers = content.filter(x => CHAT_DATE.test(x));
   const chatBody = rows => rows.filter(x => !headers.includes(x) && !/^(?:오전|오후)?\s*\d{1,2}:\d{2}(?:\s*[AP]M)?$/.test(x))
     .map(x => x.replace(/\s+(?:오전|오후)\s*\d{1,2}:\d{2}\s*$/, ''));
-  const body = chatBody(clean);
+  const body = chatBody(content);
   const text = normalized(body.join(' '));
   const eventLine = body.find(x => PICKUP.test(x)) || body.find(x => EVENT.test(x));
   const place = body.find(x => /^(?:장소|위치|주소)\s*[:：]/.test(x));
@@ -350,9 +364,9 @@ export function captureScheduleInput(ocr, now = new Date().toISOString()) {
       transcript: memo, status: '진행중', followUp: '' };
   }
   if (lines.some(line => CHAT_CLOCK.test(line))) {
-    const conversation = headers.length === 1 ? chatBody(clean.slice(clean.indexOf(headers[0]) + 1)) : body;
+    const conversation = headers.length === 1 ? chatBody(content.slice(content.indexOf(headers[0]) + 1)) : body;
     const pickup = confirmedPickup(conversation, headers, now, review);
-    if (pickup) return pickup;
+    if (pickup) return applyChatPlace(pickup, chatPlace, review);
   }
   if (headers.length > 1 || CHANGE.test(text)) return review('changed_or_multiple_conversations');
   if (!EVENT.test(text)) return review('no_confirmed_event');
@@ -371,7 +385,7 @@ export function captureScheduleInput(ocr, now = new Date().toISOString()) {
   const parsed = parseKoreanTimeExpression(text);
   const datedChat = header && chatClock && /[월화수목금토일]요일/.test(headers[0])
     && checkedDateKey(+header[1], +header[2], +header[3], headers[0].match(/([월화수목금토일])요일/)?.[1]);
-  const conversation = datedChat ? normalized(chatBody(clean.slice(clean.indexOf(headers[0]) + 1)).join(' ')) : '';
+  const conversation = datedChat ? normalized(chatBody(content.slice(content.indexOf(headers[0]) + 1)).join(' ')) : '';
   const chatText = hasOneDateExpression(conversation) ? conversation : '';
   const bare = chatText ? [...(parsed ? chatText.replace(parsed.raw, '') : chatText).matchAll(BARE_HOUR)] : [];
   if (timeSignals > 1 || bare.length > 1 || (timeSignals && bare.length)) return review('ambiguous_date_or_time');
@@ -390,5 +404,6 @@ export function captureScheduleInput(ocr, now = new Date().toISOString()) {
   const [year,month,day] = date.key.split('-');
   const clock = `${time.hour < 12 ? '오전' : '오후'} ${time.hour % 12 || 12}시 ${time.minute}분`;
   const transcript = `${year}년 ${Number(month)}월 ${Number(day)}일 ${clock} 약속: ${title}`;
-  return { kind: 'schedule', title, date: date.key, time: hhmm, startsAt, description, reason: 'single_explicit_event', transcript, status: '진행중', followUp: '' };
+  return applyChatPlace({ kind: 'schedule', title, date: date.key, time: hhmm, startsAt, description,
+    reason: 'single_explicit_event', transcript, status: '진행중', followUp: '' }, chatPlace, review);
 }
