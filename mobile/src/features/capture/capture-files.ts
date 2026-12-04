@@ -44,3 +44,7 @@ export async function removeCaptureImage(uri: string) {
   if (!uri.startsWith(root)) throw new Error('CAPTURE_UNOWNED_FILE');
   await Legacy.deleteAsync(uri, { idempotent: true });
 }
+
+export function captureImageExists(uri: string) {
+  return Boolean(Legacy.documentDirectory && uri.startsWith(root) && new File(uri).exists);
+}

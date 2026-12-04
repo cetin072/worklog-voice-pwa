@@ -114,6 +114,24 @@ test('explicit cancelled-screen registration invokes one restart and shows the n
  assert.equal(h.writes.length,1);assert.equal(h.state.setEntry.saved.pageId,'new-record');assert.equal(h.state.setEntry.undone,false);assert.equal(h.state.setBusy,false);
 });
 
+test('venue review prefills the recognized date and time and requires a place before saving', async () => {
+  const details = { title: '장소 확인 필요', dueDate: '', dueTime: '' };
+  const h = harness(details);
+  h.scope.visible.decision = { title: details.title, reason: 'ambiguous_chat_place', reviewHint: { date: '2030-11-03', time: '11:00' } };
+  const opened = h.api.openEditor(); await tick();
+  h.pending[0].resolve(details); await opened;
+  assert.equal(h.state.setTitle, '');
+  assert.equal(h.state.setDate, '2030-11-03');
+  assert.equal(h.state.setTime, '11:00');
+  await h.api.saveEdit();
+  assert.equal(h.save(), undefined);
+  assert.match(h.state.setEditError, /약속 장소/);
+  h.api.onTitle('늘봄카페 약속');
+  const saving = h.api.saveEdit();
+  assert.deepEqual(h.save().input, { title: '늘봄카페 약속', dueDate: '2030-11-03', dueTime: '11:00' });
+  h.save().resolve({ entry: h.scope.visible }); await saving;
+});
+
 test('review hint fills blank fields only after an owned read and never writes on opening', async () => {
   const empty = { title: '확인 필요 예약', dueDate: '', dueTime: '' };
   const hint = { title: empty.title, reviewHint: { date: '', time: '13:00' } };

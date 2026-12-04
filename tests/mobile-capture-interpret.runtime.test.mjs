@@ -87,6 +87,55 @@ test('chat appointment keeps message time separate from the agreed start and ret
   assert.equal(cancelled.kind, 'review');
 });
 
+test('chat venue evidence stays selective and produces the same appointment online and on-device', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-04T21:00:00+09:00') });
+  const { calls, makeOldServer } = endpoint(t);
+  const start = ['2026년 12월 4일 금요일', '김예시', '지금 보낸 파일은 나중에 보세요', '내일 오전 11시'];
+  const end = ['거기서 뵙겠습니다', '오후 8:55'];
+  const address = '경남 김해시 율하2로 123-4';
+  const examples = [
+    { rows: [...start, address, '늘봄카페', ...end], title: '늘봄카페 약속', description: '주소: ' + address },
+    { rows: [...start, '창원시 마산회원구 3·15대로 606', '장소명: 라르고', ...end], title: '라르고 약속', description: '주소: 창원시 마산회원구 3·15대로 606' },
+    { rows: [...start, '율하역 앞에서', ...end], title: '율하역 앞 약속' },
+    { rows: [...start, '별빛식당에서 뵙겠습니다 오후 8:55'], title: '별빛식당 약속' },
+    { rows: [...start, address, '김예시', '늘봄카페', ...end], placeReview: true },
+    { rows: [...start, address, '늘봄 카페', '늘봄카페', ...end], title: '늘봄카페 약속', description: '주소: ' + address },
+    { rows: [...start, '늘봄카페', '별빛식당', ...end], placeReview: true },
+    { rows: [...start, address, '늘봄카페', '김해시 중앙로 58', '늘봄카페', ...end], placeReview: true },
+    { rows: [...start, '늘봄카페', ...end, '장소를 변경할게요'], placeReview: true },
+    { rows: [...start, '늘봄카페', ...end, '늘봄카페 말고 별빛식당'], placeReview: true },
+    { rows: [...start, '늘봄카페', ...end, '장소와 시간을 변경할게요'], reason: 'changed_or_multiple_conversations' },
+    { rows: [...start, '늘봄카페', ...end, '장소 정정', '다음주로 미룰게요'], reason: 'changed_or_multiple_conversations' },
+    { rows: [...start.slice(1), '늘봄카페', ...end], reason: 'conversation_date_unknown' },
+  ];
+  const observed = [];
+  for (const item of examples) {
+    const decision = await interpretCapture(makeLines(item.rows), token);
+    observed.push(decision);
+    const description = item.rows.join(' / ');
+    if (item.title) {
+      assert.equal(decision.kind, 'schedule', description);
+      assert.equal(decision.title, item.title);
+      assert.equal(decision.startsAt, '2026-12-05T11:00:00+09:00');
+      assert.equal(decision.description, item.description || '');
+      assert.equal(decision.followUp, decision.description);
+    } else {
+      assert.equal(decision.kind, 'review', description);
+      assert.equal(decision.reason, item.reason || 'ambiguous_chat_place');
+      assert.equal(decision.date, '');
+      assert.equal(decision.time, '');
+      if (item.placeReview) assert.deepEqual(decision.reviewHint, { date: '2026-12-05', time: '11:00' });
+      else assert.equal(decision.reviewHint, undefined);
+    }
+  }
+  assert.doesNotMatch(JSON.stringify(calls), /김예시|지금 보낸 파일/);
+  assert.match(JSON.stringify(calls[0]), /율하2로 123-4.*늘봄카페/);
+  makeOldServer();
+  for (const [index, item] of examples.entries()) {
+    assert.deepEqual(await interpretCapture(makeLines(item.rows), token), observed[index], item.rows.join(' / '));
+  }
+});
+
 test('a reservation SMS becomes a schedule with the evidence sent by the installed app', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-03T00:10:00Z') });
   const { calls } = endpoint(t);

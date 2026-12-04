@@ -9,10 +9,10 @@ import { readOwnedReminderSnapshots } from '@/src/features/schedule/schedule-rem
 import { findWorklogReminder } from '@/src/features/schedule/worklog-reminder-adapter';
 import { recognizeCaptureLines } from './capture-ocr';
 import { interpretCapture } from './capture-interpretation';
-import { removeCaptureImage } from './capture-files';
-import { createCaptureInbox, type CaptureEntry } from './capture-inbox';
+import { captureImageExists, removeCaptureImage } from './capture-files';
+import { createCaptureInbox, isUndatedCaptureReview, type CaptureEntry } from './capture-inbox';
 
-export const captureInbox = createCaptureInbox(secureSessionStorage, () => Crypto.randomUUID());
+export const captureInbox = createCaptureInbox(secureSessionStorage, () => Crypto.randomUUID(), captureImageExists);
 export const captureImportState = { galleryActive: false };
 type CaptureChange = { owner: string; recordId: string; dueDate: string; cancelled?: boolean };
 const captureListeners = new Map<(change: CaptureChange) => void, string | undefined>();
@@ -51,6 +51,13 @@ function readCaptureRecord(client: PlatformSupabaseClient, recordId: string, own
   return client.from('work_records').select('id,created_by_user_id,status')
     .eq('id', recordId).eq('created_by_user_id', owner).single();
 }
+async function releaseCaptureImage(entry: CaptureEntry) {
+  if (!entry.uri && !entry.refreshReview) return entry;
+  const updated = { ...entry, uri: undefined, refreshReview: undefined };
+  await captureInbox.put(updated);
+  if (entry.uri) await removeCaptureImage(entry.uri).catch(() => undefined);
+  return updated;
+}
 export function processCapture(entry: CaptureEntry, client: PlatformSupabaseClient, owner: string) {
   const run = tail.then(async () => {
     const guard = reminderSessionEpoch.capture();
@@ -61,7 +68,7 @@ export function processCapture(entry: CaptureEntry, client: PlatformSupabaseClie
     if (latest?.hash !== entry.hash) throw new Error('CAPTURE_NEWER_SHARE_PENDING');
     entry = latest;
     if (entry.undone) return entry;
-    const reviewImage = entry.saved && entry.decision?.kind === 'review' && !entry.restartDetails ? entry.uri : undefined;
+    const reviewImage = entry.saved && entry.refreshReview && isUndatedCaptureReview(entry) ? entry.uri : undefined;
     if (!entry.decision) {
       if (!entry.uri) throw new Error('CAPTURE_IMAGE_MISSING');
       entry = { ...entry, decision: await readCaptureImage(entry.uri, client, owner) };
@@ -93,10 +100,8 @@ export function processCapture(entry: CaptureEntry, client: PlatformSupabaseClie
     if (state.data.status === 'cancelled') {
       const details = await readWorklogDetails(await captureToken(client, owner), savedId);
       await current();
-      const retryImage = entry.decision?.kind === 'review' && !details.dueDate && !details.dueTime ? entry.uri : undefined;
-      if (entry.uri && !retryImage) await removeCaptureImage(entry.uri);
-      entry = { ...entry, details, undone: true, uri: retryImage, suggestion: undefined }; await captureInbox.put(entry);
-      return entry;
+      entry = { ...entry, details, undone: true, refreshReview: undefined, suggestion: undefined }; await captureInbox.put(entry);
+      return isUndatedCaptureReview(entry) ? entry : releaseCaptureImage(entry);
     }
     if (entry.restartDetails) {
       // A new idempotent save creates a new record; the cancelled record stays
@@ -105,8 +110,7 @@ export function processCapture(entry: CaptureEntry, client: PlatformSupabaseClie
       const edited = await editCapture(client, entry, entry.restartDetails);
       entry = { ...edited.entry, restartDetails: undefined, reviewContentApplied: true };
       await current(); await captureInbox.put(entry);
-      if (entry.uri) { await removeCaptureImage(entry.uri); entry = { ...entry, uri: undefined }; await captureInbox.put(entry); }
-      return entry;
+      return releaseCaptureImage(entry);
     }
     // New review imports preserve their scanned appointment text. Keep the
     // existing date-neutral save contract, then use the owned edit API once.
@@ -131,6 +135,7 @@ export function processCapture(entry: CaptureEntry, client: PlatformSupabaseClie
         const suggestion = decision.kind === 'schedule' || decision.kind === 'task' ? { ...decision, kind: decision.kind } : undefined;
         entry = { ...entry, details, suggestion };
       } else entry = { ...entry, details, suggestion: undefined };
+      entry = { ...entry, refreshReview: undefined };
       await current(); await captureInbox.put(entry);
     }
     captureChanges.publish({ owner, recordId: entry.saved!.dataCoreWorkRecordId || entry.saved!.pageId!, dueDate: entry.details?.dueDate || entry.decision?.date || '' });
@@ -149,8 +154,7 @@ export function processCapture(entry: CaptureEntry, client: PlatformSupabaseClie
       entry = { ...entry, details }; await captureInbox.put(entry);
     } catch { /* A committed save remains successful if a detail refresh is offline. */ }
     await current();
-    if (entry.uri) { await removeCaptureImage(entry.uri); entry = { ...entry, uri: undefined }; await captureInbox.put(entry); }
-    return entry;
+    return state.data.status === 'needs_review' && isUndatedCaptureReview(entry) ? entry : releaseCaptureImage(entry);
   });
   tail = run.catch(() => undefined); return run;
 }
@@ -191,6 +195,9 @@ export async function editCapture(client: PlatformSupabaseClient, entry: Capture
     }
   }
   await remember();
+  if (!isUndatedCaptureReview(entry)) {
+    try { entry = await releaseCaptureImage(entry); } catch { /* Keep the saved edit even if the device cannot clean up yet. */ }
+  }
   return { ...result, schedule, scheduleCreated: schedule?.status === 'confirmed', reminderWarning, entry };
 }
 export async function applyCaptureSuggestion(client: PlatformSupabaseClient, entry: CaptureEntry) {

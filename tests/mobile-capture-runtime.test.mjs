@@ -9,13 +9,13 @@ import { worklogSchedule } from '../netlify/shared/manual-worklog-schedule.mjs';
 import { quickWorklogSchedule } from '../netlify/shared/worklog-data-core-adapter.mjs';
 import { isValidClientRequestId } from '../netlify/shared/core-logic.mjs';
 register('./helpers/mobile-ts-loader.mjs',import.meta.url);
-const {createCaptureInbox}=await import('../mobile/src/features/capture/capture-inbox.ts');
+const {createCaptureInbox,isUndatedCaptureReview}=await import('../mobile/src/features/capture/capture-inbox.ts');
 const ts=createRequire(new URL('../mobile/package.json',import.meta.url))('typescript');
 function harness({ocrText='2099년 11월 3일 오후 3시 회사에서 회의',review=false,linkAfterEdit=false}={}) {
  let details=review?{title:'캡처 일정 확인 필요',dueDate:'',dueTime:''}:{title:'서버 회의 제목',dueDate:'2099-11-03',dueTime:'15:00'};
  const map=new Map(),remote=new Map(),calls=[],sid='11111111-1111-4111-8111-111111111111';let actor='alice',timeout=false,failOcr=false,switchToken=false,failReminder=false,failEdit=false,failEditReminder=false,failCancelReminder=false,staleLink=false;
  const storage={getItem:async k=>map.get(k)||null,setItem:async(k,v)=>{map.set(k,v);}};
- const cancelledRows=new Set();
+ const cancelledRows=new Set(), missingImages=new Set();
  const client={auth:{getUser:async()=>({data:{user:{id:actor}}})},from:table=>{
   assert.equal(table,'work_records');let id;
   const query={select:()=>query,eq:(field,value)=>{if(field==='id')id=value;return query;},single:async()=>({data:{id,created_by_user_id:'alice',status:cancelledRows.has(id)?'cancelled':'needs_review'}})};return query;
@@ -24,11 +24,12 @@ function harness({ocrText='2099년 11월 3일 오후 3시 회사에서 회의',r
  const modules={
   'expo-crypto':{randomUUID:()=>`aaaaaaaa-aaaa-4aaa-8aaa-${String(++nonce).padStart(12,'0')}`},
   './capture-interpretation':{interpretCapture:async lines=>captureScheduleInput(lines.map(line=>line.text).join('\n'))},
-  '@/src/platform/secure-storage':{secureSessionStorage:storage},'./capture-inbox':{createCaptureInbox},
+  '@/src/platform/secure-storage':{secureSessionStorage:storage},'./capture-inbox':{createCaptureInbox,isUndatedCaptureReview},
   '@/src/features/schedule/worklog-reminder-adapter':{findWorklogReminder:async()=>({id:sid,status:'confirmed',title:details.title,startsAt:staleLink?'2099-11-01T07:00:00Z':`${details.dueDate}T${details.dueTime}:00+09:00`})},
   '@/src/platform/authenticated-access':{getFreshAccessToken:async()=>{if(switchToken)actor='bob';return actor+'-token';}},
   '@/src/features/schedule/schedule-reminder-snapshot':{reminderSessionEpoch:{capture:()=>()=>true},readOwnedReminderSnapshots:async()=>({rows:[{id:sid,title:'회의',startsAt:'2099-11-03T06:00:00Z',status:'confirmed',allDay:false}]})},
-  './capture-files':{removeCaptureImage:async uri=>calls.push(['remove',uri])},
+  './capture-files':{captureImageExists: uri => !missingImages.has(uri),
+   removeCaptureImage:async uri=>{missingImages.add(uri);calls.push(['remove',uri]);}},
   './capture-ocr':{recognizeCaptureLines:async()=>{if(failOcr)throw Error('OCR');calls.push(['ocr']);return ocrText.split('\n').map(text=>({text}));}},
   '@/src/platform/worklog-api':{
    saveWorklog:async(token,text,options)=>{assert.ok(isValidClientRequestId(options.clientRequestId),'the production API accepts the request ID');calls.push(['save',token,text,options]);const calendar=(!review||options.type==='회의·통화')&&options.type!=='할 일';if(!remote.has(options.clientRequestId)){remote.set(options.clientRequestId,{pageId:remote.size===0?'record-a':`record-${remote.size+1}`,scheduleCreated:calendar,scheduleId:calendar?sid:undefined});if(options.type==='할 일')details={title:text,dueDate:options.dueDate,dueTime:''};}if(timeout){timeout=false;throw Error('connection lost after commit');}return remote.get(options.clientRequestId);},
@@ -44,7 +45,7 @@ function harness({ocrText='2099년 11월 3일 오후 3시 회사에서 회의',r
  };
  const exports={};const code=ts.transpileModule(readFileSync('mobile/src/features/capture/capture-runtime.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  vm.runInNewContext(code,{exports,require:n=>{assert.ok(modules[n],n);return modules[n];}});
- return{clearLocalInbox:()=>map.clear(),setDetails:value=>details=value,api:exports,client,calls,remote,owner:()=>actor,setTimeout:()=>timeout=true,failOcr:()=>failOcr=true,switchToken:()=>switchToken=true,failReminder:()=>failReminder=true,failEdit:()=>failEdit=true,setEditFailure:value=>failEdit=value,failEditReminder:()=>failEditReminder=true,failCancelReminder:()=>failCancelReminder=true,staleLink:()=>staleLink=true,setOcrText:value=>ocrText=value,receive:()=>exports.captureInbox.receive({hash:'a'.repeat(64),uri:`file:///private/capture-${++imageCopy}`},'alice')};
+ return{clearLocalInbox:()=>map.clear(),setDetails:value=>details=value,api:exports,client,calls,remote,owner:()=>actor,setTimeout:()=>timeout=true,failOcr:()=>failOcr=true,switchToken:()=>switchToken=true,failReminder:()=>failReminder=true,failEdit:()=>failEdit=true,setEditFailure:value=>failEdit=value,failEditReminder:()=>failEditReminder=true,failCancelReminder:()=>failCancelReminder=true,staleLink:()=>staleLink=true,setOcrText:value=>ocrText=value,forgetImage:uri=>missingImages.add(uri),receive:()=>exports.captureInbox.receive({hash:'a'.repeat(64),uri:`file:///private/capture-${++imageCopy}`},'alice')};
 }
 test('automatic save has no confirmation; two overlapping runs share the persisted receipt',async()=>{
  const h=harness(),entry=await h.receive();const [a,b]=await Promise.all([h.api.processCapture(entry,h.client,'alice'),h.api.processCapture(entry,h.client,'alice')]);
@@ -67,6 +68,20 @@ test('a labeled event reaches the existing server schedule path with its clean t
  assert.equal(saved.title,'2099 지역 상생 포럼');
  assert.equal(h.calls.filter(x=>x[0]==='save').length,1);
  assert.ok(h.calls.some(x=>x[0]==='reminders'));
+});
+test('one chat place persists its title and address through the existing schedule save', async () => {
+  const h = harness({ ocrText: [
+    '2099년 11월 2일 월요일', '내일 오전 11시', '경남 김해시 율하2로 123-4', '늘봄카페', '거기서 뵙겠습니다', '오후 4:42',
+  ].join('\n') });
+  const entry = await h.api.processCapture(await h.receive(), h.client, 'alice');
+  const [, , title, options] = h.calls.find(call => call[0] === 'save');
+  assert.equal(title, '늘봄카페 약속');
+  assert.equal(options.followUp, '주소: 경남 김해시 율하2로 123-4');
+  assert.equal(options.type, '회의·통화');
+  const schedule = worklogSchedule(title, options.recordedAt, options.dueDate, options.dueTime);
+  assert.equal(schedule.text, '늘봄카페 약속');
+  assert.equal(schedule.dueStart, '2099-11-03T11:00:00+09:00');
+  assert.ok(entry.saved.scheduleCreated);
 });
 test('mail capture and explicit re-registration keep the verified due date without a calendar write', async () => {
  const h = harness({ ocrText: '예시 명단 제출 요청 (12/4(금)까지)\n보낸사람 예시 발신자\n받는사람 예시 수신자\n2026년 12월 2일(수) 오후 4:33\n회신 기한: 12월 4일(금)까지' });
@@ -96,12 +111,12 @@ for (const { kind, ocr, date, time } of [
     const h = harness({ ocrText: '날짜 확인을 부탁드립니다', review: true, linkAfterEdit: true });
     const saved = await h.api.processCapture(await h.receive(), h.client, 'alice');
     assert.equal(saved.decision.kind, 'review');
-    assert.equal(saved.uri, undefined);
+    assert.equal(saved.uri, 'file:///private/capture-1');
 
     h.setOcrText(ocr);
     const shared = await h.receive();
     assert.equal(shared.requestId, saved.requestId);
-    assert.equal(shared.uri, 'file:///private/capture-2');
+    assert.equal(shared.uri, saved.uri);
     const [suggested] = await Promise.all([
       h.api.processCapture(shared, h.client, 'alice'), h.api.processCapture(shared, h.client, 'alice'),
     ]);
@@ -111,7 +126,7 @@ for (const { kind, ocr, date, time } of [
     assert.equal(suggested.suggestion.kind, kind);
     assert.equal(suggested.suggestion.date, date);
     assert.equal(suggested.suggestion.time, time);
-    assert.equal(suggested.uri, undefined);
+    assert.equal(suggested.uri, saved.uri);
 
     const { entry: applied } = await h.api.applyCaptureSuggestion(h.client, suggested);
     assert.equal(h.remote.size, 1);
@@ -122,6 +137,8 @@ for (const { kind, ocr, date, time } of [
     assert.equal(applied.details.dueTime, time);
     assert.equal(applied.saved.scheduleCreated, kind === 'schedule');
     assert.equal(applied.suggestion, undefined);
+    assert.equal(applied.uri, undefined);
+    assert.ok(h.calls.some(call => call[0] === 'remove' && call[1] === saved.uri));
     const write = h.calls.filter(call => call[0] === 'edit').at(-1)[2];
     assert.equal(write.pageId, saved.saved.pageId);
     assert.equal(write.actionKind, kind === 'task' ? 'task' : undefined);
@@ -260,7 +277,8 @@ test('cancel then explicitly register the same capture creates one new record wi
 });
 test('restart save response loss and edit failure resume the new request without another record',async()=>{
  const h=harness({review:true}),first=await h.api.processCapture(await h.receive(),h.client,'alice');
- const cancelled=await h.api.undoCapture(h.client,first);const pending=await h.api.restartCapture(h.client,cancelled);h.setTimeout();
+ const dated=await h.api.editCapture(h.client,first,{title:'확인한 예약',dueDate:'2099-11-05',dueTime:'13:00'});
+ const cancelled=await h.api.undoCapture(h.client,dated.entry);const pending=await h.api.restartCapture(h.client,cancelled);h.setTimeout();
  await assert.rejects(h.api.processCapture(pending,h.client,'alice'));assert.equal(h.remote.size,2);
  h.failEdit();await assert.rejects(h.api.processCapture(await h.api.captureInbox.get(pending.hash,'alice'),h.client,'alice'));
  assert.ok((await h.api.captureInbox.get(pending.hash,'alice')).saved);
@@ -269,23 +287,59 @@ test('restart save response loss and edit failure resume the new request without
  const retries=h.calls.filter(c=>c[0]==='save').slice(1);assert.equal(retries[0][3].clientRequestId,retries[1][3].clientRequestId);
 });
 
-test('re-sharing a cancelled unresolved capture reads the new image during explicit registration', async () => {
+test('an unresolved capture keeps its original photo for explicit re-registration without another share', async () => {
   const h = harness({ ocrText: '날짜 확인을 부탁드립니다', review: true });
   const saved = await h.api.processCapture(await h.receive(), h.client, 'alice');
+  const opened = await h.api.processCapture(saved, h.client, 'alice');
+  assert.equal(opened.uri, 'file:///private/capture-1');
+  assert.equal(h.calls.filter(call => call[0] === 'ocr').length, 1);
+  assert.equal(h.calls.some(call => call[0] === 'remove'), false);
+  const cancelled = await h.api.undoCapture(h.client, opened);
+  h.setOcrText('예약날짜:2099년 12월 7일\n예약시간:09시30분');
+  const pending = await h.api.restartCapture(h.client, cancelled);
+  assert.equal(pending.uri, saved.uri);
+  assert.equal(pending.decision, undefined);
+  const result = await h.api.processCapture(pending, h.client, 'alice');
+  assert.equal(result.decision.kind, 'schedule');
+  assert.equal(result.decision.title, '방문 예약');
+  assert.equal(result.decision.time, '09:30');
+  assert.equal(result.uri, undefined);
+  assert.equal(h.calls.filter(call => call[0] === 'ocr').length, 2);
+  assert.equal(h.remote.size, 2);
+});
+
+test('legacy cancellation with no photo waits for re-sharing instead of restoring the old title', async () => {
+  const h = harness({ ocrText: '날짜 확인을 부탁드립니다', review: true });
+  const saved = { ...await h.api.processCapture(await h.receive(), h.client, 'alice'), uri: undefined };
+  await h.api.captureInbox.put(saved);
   const cancelled = await h.api.undoCapture(h.client, saved);
+  await assert.rejects(h.api.restartCapture(h.client, cancelled), /CAPTURE_IMAGE_MISSING/);
+  assert.equal((await h.api.captureInbox.get(saved.hash, 'alice')).requestId, saved.requestId);
+  assert.equal(h.remote.size, 1);
   h.setOcrText('예약날짜:2099년 12월 7일\n예약시간:09시30분');
   const shared = await h.api.processCapture(await h.receive(), h.client, 'alice');
   assert.equal(shared.undone, true);
   assert.equal(shared.saved.pageId, cancelled.saved.pageId);
   assert.equal(h.calls.filter(call => call[0] === 'save').length, 1);
   const pending = await h.api.restartCapture(h.client, shared);
-  assert.ok(pending.uri);
+  assert.equal(pending.uri, 'file:///private/capture-2');
   const result = await h.api.processCapture(pending, h.client, 'alice');
   assert.equal(result.decision.kind, 'schedule');
   assert.equal(result.decision.time, '09:30');
   assert.equal(result.saved.scheduleCreated, true);
   assert.equal(h.calls.filter(call => call[0] === 'ocr').length, 2);
   assert.equal(h.remote.size, 2);
+});
+test('re-sharing replaces a retained capture path whose file no longer exists', async () => {
+  const h = harness({ ocrText: '날짜 확인을 부탁드립니다', review: true });
+  const saved = await h.api.processCapture(await h.receive(), h.client, 'alice');
+  h.forgetImage(saved.uri);
+  const cancelled = await h.api.undoCapture(h.client, saved);
+  await assert.rejects(h.api.restartCapture(h.client, cancelled), /CAPTURE_IMAGE_MISSING/);
+  const shared = await h.receive();
+  const pending = await h.api.restartCapture(h.client, shared);
+  assert.equal(pending.uri, 'file:///private/capture-2');
+  assert.equal(pending.decision, undefined);
 });
 test('account changes cannot explicitly restart another owner capture',async()=>{
  const h=harness({review:true}),entry=await h.api.processCapture(await h.receive(),h.client,'alice');const cancelled=await h.api.undoCapture(h.client,entry);h.switchToken();
