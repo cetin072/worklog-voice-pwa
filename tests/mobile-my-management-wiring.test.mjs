@@ -9,5 +9,5 @@ test('통합 Root는 기존 직접입력 한 개와 내 관리 한 개를 연결
  assert.equal(nodes.filter(n=>n.tagName.getText(ast)==='ManualWorkInput').length,1,'QA merge로 직접입력 화면을 두 번 렌더링하면 실패');
  const management=nodes.filter(n=>n.tagName.getText(ast)==='MyManagementScreen');assert.equal(management.length,1);
  const source=management[0].getText(ast);assert.match(source,/expenses=\{<SubscriptionsScreen/);assert.match(source,/habits=\{<HabitsScreen/);assert.match(source,/recurring=\{/);
- assert.equal(nodes.filter(n=>n.tagName.getText(ast)==='SettingsMenuItem'&&n.attributes.properties.some(p=>p.name?.getText(ast)==='title'&&p.initializer?.text==='내 관리')).length,1);
+ assert.equal(nodes.filter(n=>n.tagName.getText(ast)==='SettingsMenuItem'&&n.attributes.properties.some(p=>p.name?.getText(ast)==='title'&&p.initializer?.text==='구독·정기결제')).length,1);
 });

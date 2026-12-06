@@ -8,7 +8,7 @@ const files = fs.readdirSync(dir).filter((f) => /\.tsx?$/.test(f));
 
 test('설정 메뉴 → 구독 화면으로 연결되고 뒤로가기는 설정으로 돌아간다', () => {
   assert.match(home, /'subscriptions'\s*;?/);
-  assert.match(home, /<SettingsMenuItem title="내 관리"[^\n]*setScreen\('subscriptions'\)/);
+  assert.match(home, /<SettingsMenuItem title="구독·정기결제"[^\n]*setScreen\('subscriptions'\)/);
   assert.match(home, /screen === 'subscriptions' \? <View style=\{styles\.panel\}>/);
   assert.match(home, /if \(screen === 'subscriptions'\) \{ setScreen\(managementReturn\); return true; \}/);
 });
@@ -35,7 +35,7 @@ test('순수 로직 모듈은 네이티브/네트워크에 의존하지 않는�
 });
 
 test('설정은 내 관리 진입점 하나만 제공하고 구독 전용 중복 버튼을 두지 않는다', () => {
-  assert.equal((home.match(/<SettingsMenuItem title="내 관리"/g)||[]).length,1);
+  assert.equal((home.match(/<SettingsMenuItem title="구독·정기결제"/g)||[]).length,1);
   assert.doesNotMatch(home, /accessibilityLabel="구독/, '홈 직접 진입 버튼은 사용자 승인 후 별도 변경');
 });
 

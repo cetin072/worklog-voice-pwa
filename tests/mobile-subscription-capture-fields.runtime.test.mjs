@@ -67,3 +67,29 @@ test('only fills fields supported by a receipt with unknown or conflicting value
   assert.equal(subscriptionReceiptDraft('샘플 영수증\n14,900원\n카카오페이\n2026-11-16'), null);
   assert.deepEqual(subscriptionReceiptDraft('상품명:\n결제금액 14,900원\n결제금액 8,500원\n청구 주기: 매월'), { cycle: 'monthly' });
 });
+
+const playSettings = `정기 결제 관리
+Claude by Anthropic
+Claude Pro Subscription
+다음 결제: 2026. 12. 17.에 ₩30,000 결제 예정
+청구 예정 요금
+시작일: 2026. 11. 17.
+₩30,000/개월
+기본 결제 수단
+업데이트
+kakaopay: masked@example.invalid
+예비 결제 수단
+관리`;
+
+test('Play 구독 상세에서 요금제와 다음 결제 예정 정보를 가져온다', () => {
+  const fields = { name: 'Claude Pro Subscription', amountText: '30000', cycle: 'monthly',
+    billingAnchorDate: '2026-12-17', paymentMethod: 'other', paymentName: '카카오페이' };
+  assert.deepEqual(subscriptionReceiptDraft(playSettings), fields);
+  assert.deepEqual(subscriptionReceiptDraft(playSettings.replace('Claude Pro Subscription','다른 서비스').replaceAll('₩','W').replace('/개월','/년')), { ...fields, name: '다른 서비스', cycle: 'yearly' });
+});
+
+test('서로 다른 금액과 잘못된 날짜는 비워 둔다', () => {
+  const draft = subscriptionReceiptDraft(playSettings.replace('17.에','45.에').replace('₩30,000/','₩20,000/'));
+  assert.equal(draft.amountText, undefined);
+  assert.equal(draft.billingAnchorDate, undefined);
+});

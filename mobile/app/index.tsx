@@ -1656,6 +1656,9 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
     {screen === 'meeting' ? <View style={styles.panel}><PanelHead eyebrow="장시간 녹음" title="회의 녹음" onClose={() => setScreen(meetingReturn)} /><VoiceRecorderCard mode="meeting" /></View> : null}
     {screen === 'settings' ? <View style={styles.settingsPanel}>
       <PanelHead eyebrow="내 업무공간" title="설정" onClose={() => setScreen('home')} />
+      <SettingsGroup title="반복 관리">
+        <SettingsMenuItem title="구독·정기결제" description="반복업무 · 습관도 함께 관리" onPress={() => {setManagementReturn('settings');setScreen('subscriptions');}} />
+      </SettingsGroup>
       <SettingsGroup title="화면 모드">
         <AppearanceSettings />
       </SettingsGroup>
@@ -1663,9 +1666,6 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
         <SettingsMenuItem title="회의 녹음" description="장시간 녹음 · 베타" onPress={() => { setMeetingReturn('settings'); setScreen('meeting'); }} />
         <SettingsMenuItem title="업무일지" accessibilityLabel="업무일지 열기" onPress={openJournal} />
         <SettingsMenuItem title="과거 업무 검색" onPress={() => setScreen('recordSearch')} />
-      </SettingsGroup>
-      <SettingsGroup title="내 관리">
-        <SettingsMenuItem title="내 관리" description="정기지출 · 반복업무 · 습관" onPress={() => {setManagementReturn('settings');setScreen('subscriptions');}} />
       </SettingsGroup>
       <SettingsGroup title="알림">
         <SettingsMenuItem title="알림·리마인더" onPress={() => setScreen('reminderSettings')} />
@@ -1688,7 +1688,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
         <SettingsMenuItem title="로그아웃" destructive onPress={confirmSignOut} />
       </SettingsGroup>
     </View> : null}
-    {screen === 'subscriptions' ? <View style={styles.panel}><PanelHead eyebrow="내 업무공간" title="내 관리" onClose={() => setScreen(managementReturn)} />{client ? <MyManagementScreen expenses={<SubscriptionsScreen key={session.user.id} client={client} ownerId={session.user.id}/>} habits={<HabitsScreen client={client}/>} recurring={<View style={{gap:12}}>
+    {screen === 'subscriptions' ? <View style={styles.panel}><PanelHead eyebrow="반복 관리" title="구독·정기결제" onClose={() => setScreen(managementReturn)} />{client ? <MyManagementScreen expenses={<SubscriptionsScreen key={session.user.id} client={client} ownerId={session.user.id}/>} habits={<HabitsScreen client={client}/>} recurring={<View style={{gap:12}}>
       {recurring.error?<View><Text accessibilityLiveRegion="polite" style={styles.errorText}>{recurring.error}</Text><Button title="반복 업무 다시 확인" disabled={recurring.busy} onPress={()=>void recurring.retry()}/></View>:null}
       {recurring.notificationError?<Text style={styles.helpText}>{recurring.notificationError}</Text>:null}
       {recurring.works.map(work => {

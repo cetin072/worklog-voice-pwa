@@ -96,17 +96,41 @@ function googlePlayReceipt(lines: string[], totalValue: string | null) {
   return { name, amount: totalValue === null ? undefined : totalPrice?.amount || product?.amount, cycle };
 }
 
+function playSubscriptionDetails(lines: string[]) {
+  const header = lines.findIndex(line => /^[←‹<\s]*정기\s*결제\s*관리$/.test(line));
+  const next = lines.findIndex((line, i) => i > header && /^다음\s*결제(?:일)?\s*[:：]/.test(line));
+  const fees = lines.findIndex((line, i) => i > next && /^청구\s*예정\s*요금/.test(line));
+  if (header < 0 || next < 0 || fees < 0) return null;
+
+  const titles = lines.slice(header + 1, next).filter(line => productName(line));
+  const upcoming = lines.slice(next, fees).join(' ');
+  const date = /^다음\s*결제(?:일)?\s*:\s*(\d{4}\s*[-./]\s*\d{1,2}\s*[-./]\s*\d{1,2})\b/.exec(upcoming)?.[1];
+  const methodIndex = lines.findIndex((line, i) => i > fees && /^기본\s*결제\s*수단/.test(line));
+  const charges = lines.slice(fees + 1, methodIndex < 0 ? undefined : methodIndex).join(' ');
+  const pricePattern = /[₩\\W]\s*(\d{1,3}(?:,\d{3})+|\d+)(?![\d,.])/gi;
+  const prices = new Set([...upcoming.matchAll(pricePattern), ...charges.matchAll(pricePattern)].map(m => m[1].replace(/,/g, '')));
+  const rates = new Set(Array.from(charges.matchAll(/\/\s*(개월|월|년|연)(?![가-힣])/g), m => m[1] === '년' || m[1] === '연' ? 'yearly' as const : 'monthly' as const));
+  const method = methodIndex < 0 ? '' : lines.slice(methodIndex, methodIndex + 4).join(' ').split(/예비\s*결제/)[0];
+  return {
+    name: titles.length <= 2 ? titles[titles.length - 1] : undefined,
+    amount: prices.size === 1 ? '₩' + [...prices][0] : undefined,
+    cycle: rates.size === 1 ? [...rates][0] : undefined,
+    date, method,
+  };
+}
+
 /** A payment date is not the next billing date. */
 export function subscriptionReceiptDraft(text: string): Partial<SubscriptionDraft> | null {
   const lines = text.normalize('NFKC').split(/\r?\n/)
     .map(line => line.trim().replace(/^[-•·][ \t]*/, '')).filter(Boolean);
-  const play = googlePlayReceipt(lines, readField(lines, FIELD_LABELS.total));
+  const details = playSubscriptionDetails(lines);
+  const play = details || googlePlayReceipt(lines, readField(lines, FIELD_LABELS.total));
   const name = readField(lines, FIELD_LABELS.name) || play?.name;
   const labeledAmount = readField(lines, FIELD_LABELS.amount);
   const amount = (labeledAmount === null ? '' : labeledAmount || play?.amount || '').replace(/\\(?=[ \t]*\d)/g, '₩');
-  const method = readField(lines, FIELD_LABELS.method) || '';
+  const method = readField(lines, FIELD_LABELS.method) || details?.method || '';
   const period = readField(lines, FIELD_LABELS.period);
-  const date = readField(lines, FIELD_LABELS.date) || '';
+  const date = details?.date || readField(lines, FIELD_LABELS.date) || '';
   const parsed: Partial<SubscriptionDraft> = {};
   if (name && name.length <= 60 && !name.includes('@')) parsed.name = name;
   const usd = /(?:^\$|\bUSD\b|달러$)/i.test(amount);
