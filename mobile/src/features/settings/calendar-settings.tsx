@@ -6,6 +6,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { useCalendarConnection } from '../calendar/use-calendar-connection';
 import { useExternalCalendar } from '../calendar/use-external-calendar';
 import { seoulDate } from '../home/home-calendar-model';
+import { CalendarFeedSettings } from './calendar-feed-settings';
 import { CALENDAR_PERMISSION_NOTICE } from '../calendar/calendar-service';
 
 export function CalendarSettings() {
@@ -16,7 +17,7 @@ export function CalendarSettings() {
   const google = useExternalCalendar(seoulDate().slice(0, 7), 0, refreshRequested);
   const info = connection?.info();
   const status = connection?.status();
-  return <View style={styles.card}>
+  return <><View style={styles.card}>
     <View style={styles.heading}>
       <Text style={styles.title}>Google 캘린더</Text>
       <Text style={styles.connectionStatus}>{status?.connecting ? '연결 확인 중…' : info ? info.expired ? '연결 만료' : '연결됨' : '연결 안 됨'}</Text>
@@ -45,7 +46,7 @@ export function CalendarSettings() {
     <Text style={styles.hint}>{CALENDAR_PERMISSION_NOTICE}</Text>
     <Text style={styles.hint}>업무수첩에 가입된 Google 계정으로 연결해주세요. 다른 계정은 별도 업무수첩 계정이 생성될 수 있습니다.</Text>
     </View> : null}
-  </View>;
+  </View><CalendarFeedSettings /></>;
 }
 const themedStyles = createThemedStyles(mobileTheme => StyleSheet.create({
   card: { padding: 14, gap: 8 },

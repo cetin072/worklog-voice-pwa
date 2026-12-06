@@ -1,4 +1,4 @@
-import { shiftDay } from '../home/home-calendar-model';
+import { shiftDay } from '../home/home-calendar-model.ts';
 
 /** Dates are Seoul calendar days, never local/UTC instants. Weekdays: Monday=1, Sunday=7. */
 export type RepeatRule = { kind: 'daily' | 'weekly' | 'monthly' | 'monthly-weekday' | 'yearly' | 'after-completion'; anchor: string; interval: number; weekdays: number[]; unit: 'day' | 'week'; ordinal?: number };
