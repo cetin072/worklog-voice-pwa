@@ -15,7 +15,8 @@ function findPhoto(node) { if (ts.isJsxAttribute(node) && node.name.getText(ast)
 findPhoto(ast);
 if (!photoAction) throw Error('Home Photo action is missing');
 const networkConstant = ast.statements.filter(node => ts.isVariableStatement(node) && node.declarationList.declarations.some(d => d.name.getText(ast) === 'NETWORK_CONNECTION_MESSAGE')).map(node => node.getText(ast)).join('\n');
-const snackStart = source.indexOf("\n  {(screen === 'home' || screen === 'work') && ((screen === 'home' && undoTask)");
+const snackStart = source.indexOf("\n  {(screen === 'home' || screen === 'work') && (");
+if (snackStart < 0) throw Error('Home and Work feedback is missing');
 const snack = source.slice(snackStart, source.indexOf('\n  {showQuickVoice ?', snackStart)).trim();
 const reviewHandler = source.slice(source.indexOf('  async function acknowledgeTaskReview('), source.indexOf('  async function undoPostponedTask('));
 const compiled = ts.transpileModule([

@@ -21,7 +21,7 @@ function harness(overrides={}){
   '@/src/ui/record-complete-button':{RecordCompleteButton:props=>complete.render(props)},
   'expo-crypto':{randomUUID:()=> 'new-folder'},'@/src/ui/theme':theme,'../home/home-calendar-model':date,'./work-folders-store':boundaries,'./work-documents':{WorkDocuments:()=>null},
  });
- const props={client:{},userId:'owner',revision:0,busy:false,onComplete:async()=>{},onJournal:()=>{},onSearch:()=>{},onEdit:()=>{},onDelete:()=>{},onReminder:()=>{}};
+ const props={client:{},userId:'owner',revision:0,busy:false,onComplete:async()=>false,onJournal:()=>{},onSearch:()=>{},onEdit:()=>{},onDelete:()=>{},onReminder:()=>{}};
  const expand=node=>Array.isArray(node)?node.map(expand):node&&typeof node==='object'?typeof node.type==='function'?expand(node.type(node.props)):{...node,props:{...node.props,children:expand(node.props.children)}}:node;
  const render=()=>expand(h.render(props));
  const button=label=>nativeNodes(render()).find(n=>n.props?.accessibilityLabel===label);
@@ -107,16 +107,41 @@ test('create/rename/move use modal, retain draft after failure and block double 
 test('completion is one canonical call, counts and list refresh; previously completed notes remain in history',async()=>{
  let done=false,calls=0,resolve;const pending=new Promise(r=>resolve=r);
  const h=harness({loadWorkOverview:async(_c,_f,section)=>view(section==='completed'?(done?[{...record,action_kind:'note',briefing_state:'acknowledged',acknowledged_at:'2026-11-17T16:00:00Z'}]:[]):done?[]:[record],{all_tasks:done?0:1})});
- h.props.onComplete=async task=>{calls++;assert.equal(task.pageId,'r');await pending;done=true;};
+ h.props.onComplete=async task=>{calls++;assert.equal(task.pageId,'r');await pending;done=true;h.props.revision++;return true;};
  try{
   await h.flush();const press=h.button('Undated task 완료').props.onPress;press();press();assert.equal(calls,1);
   resolve();await tick();await h.flush();assert.doesNotMatch(nativeWords(h.render()),/Undated task/);h.button('폴더 선택').props.onPress();assert.ok(h.button('전체 0개 할 일'));
   h.tab('완료').props.onPress();await h.flush();assert.match(nativeWords(h.render()),/완료\s+2026-11-18/);assert.equal(h.button('Undated task 완료'),undefined);assert.ok(h.button('날짜별 업무일지'));
  }finally{h.close();}
 });
+test('Work shows completion problems beside the record and removes it after confirmation even if the list is offline', async () => {
+ let attempts=0, reads=0;
+ const loadWorkOverview=async()=>{ if(reads++) throw Error('목록 연결 실패'); return view(); };
+ const h=harness({loadWorkOverview});
+ h.props.onComplete=async (_row,onError)=>{
+  if(++attempts===1){onError('변경할 업무를 찾지 못했습니다.');return false;}
+  h.props.revision++;
+  return true;
+ };
+ try{
+  await h.flush();
+  h.button('Undated task 완료').props.onPress();
+  assert.equal(nativeWords(h.button('Undated task 완료')),'처리 중');
+  await tick();
+  assert.match(nativeWords(h.render()),/변경할 업무를 찾지 못했습니다/);
+  assert.equal(reads,1);
+  h.button('Undated task 완료').props.onPress();
+  await tick();
+  assert.equal(h.button('Undated task 완료'),undefined);
+  await h.flush();
+  assert.doesNotMatch(nativeWords(h.render()),/Undated task/);
+  assert.match(nativeWords(h.render()),/목록 연결 실패/);
+  assert.equal(reads,2);
+ }finally{h.close();}
+});
 test('task completion/edit and contextual move/reminder/delete keep existing callbacks',async()=>{
  let command,completed,edited,deleted,reminded;const h=harness({organizeRecord:async(_c,_r,c)=>command=c});
- h.props.onComplete=async row=>completed=row;h.props.onEdit=r=>edited=r;h.props.onDelete=r=>deleted=r;h.props.onReminder=r=>reminded=r;
+ h.props.onComplete=async row=>{completed=row;return true;};h.props.onEdit=r=>edited=r;h.props.onDelete=r=>deleted=r;h.props.onReminder=r=>reminded=r;
  try{
   await h.flush();h.button('Undated task 내용 보기').props.onPress();h.button('Undated task 관리').props.onPress();h.button('편집').props.onPress();assert.equal(edited.id,'r');
   h.button('Undated task 관리').props.onPress();h.button('폴더 이동').props.onPress();assert.ok(nativeNodes(h.render()).some(n=>n.type==='Modal'));h.button('Personal project').props.onPress();await tick();await h.flush();assert.deepEqual(command,{folder:'f'});
