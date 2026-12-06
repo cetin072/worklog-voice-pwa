@@ -91,7 +91,7 @@ export function classifyWorklogAction({
   }
 
   const schedule=providedSchedule || extractScheduleFromText(source,recordedAt);
-  const journal=extractJournalDateFromText(source,recordedAt);
+  const journal=extractJournalDateFromText(source,recordedAt,{allowRepeatedDate:schedule.repeatedDate===true});
   const scheduleDate=String(schedule?.dateKey || "");
   const journalDate=journal.matched
     ? journal.dateKey

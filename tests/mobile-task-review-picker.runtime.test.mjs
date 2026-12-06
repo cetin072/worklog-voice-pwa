@@ -54,7 +54,7 @@ test('Android back restores the same route as the visible close control', () => 
   const callback = handler.slice(handler.indexOf('() => {'), handler.lastIndexOf('});') + 1);
   for (const screen of ['task', 'journal', 'recordSearch']) {
     const seen = [];
-    const run = new Function('screen', 'setScreen', 'quickVoiceNavigation', 'taskReturn', 'journalReturn', 'searchReturn', 'return (' + callback + ')()');
+    const run = new Function('screen', 'setScreen', 'quickVoiceNavigation', 'taskReturn', 'journalReturn', 'searchReturn', 'const captureExpanded=false; return (' + callback + ')()');
     assert.equal(run(screen, value => seen.push(value), { current: false }, 'work', 'work', 'work'), true);
     assert.deepEqual(seen, ['work']);
   }

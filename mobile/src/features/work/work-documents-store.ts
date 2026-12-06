@@ -5,7 +5,7 @@ import { loadWorkOverview, PAGE_SIZE, type FolderRecord, type WorkOverview, type
 export const DOCUMENT_MAX_BYTES = 1024 * 1024;
 export const DOCUMENT_PAGE_SIZE = 25;
 export type WorkDocument = { id: string; folder_id: string | null; title: string; body: string; version: number };
-export type DocumentSummary = Pick<WorkDocument, 'id' | 'folder_id' | 'title'> & { preview: string; updated_at: string };
+export type DocumentSummary = Pick<WorkDocument, 'id' | 'folder_id' | 'title' | 'version'> & { preview: string; updated_at: string };
 
 function check(error: { code?: string } | null, conflict = '다른 곳에서 문서가 변경됐습니다. 입력한 본문을 복사한 뒤 문서를 다시 열어주세요.') {
   if (!error) return;
@@ -15,8 +15,9 @@ function check(error: { code?: string } | null, conflict = '다른 곳에서 문
   throw new Error('문서 요청 결과를 확인하지 못했습니다. 잠시 후 다시 시도해주세요.');
 }
 
-export async function listDocuments(client: PlatformSupabaseClient, owner: string, scope: WorkScope, query: string, offset: number) {
-  const { data, error } = await withRequestDeadline(async signal => await client.rpc('list_my_work_documents', {
+export async function listDocuments(client: PlatformSupabaseClient, owner: string, scope: WorkScope, query: string, offset: number, completed = false) {
+  const { data, error } = await withRequestDeadline(async signal => await client.rpc('list_my_work_documents_by_state', {
+    p_completed: completed,
     p_owner: owner, p_all: scope === 'all', p_folder: scope === 'all' ? null : scope, p_query: query, p_offset: offset,
   }).abortSignal(signal));
   check(error);
@@ -60,6 +61,14 @@ export async function setDocumentDeleted(
   check(error, '다른 곳에서 문서가 변경됐습니다. 문서를 닫은 뒤 목록에서 다시 확인해주세요.');
   if (data !== document.version + 1) throw new Error('문서 변경을 확인하지 못했습니다. 다시 시도해주세요.');
   return data;
+}
+
+export async function setDocumentCompleted(client: PlatformSupabaseClient, owner: string, document: DocumentSummary, completed: boolean) {
+  const { data, error } = await withRequestDeadline(async signal => await client.rpc('set_my_work_document_completed', {
+    p_owner: owner, p_id: document.id, p_version: document.version, p_completed: completed,
+  }).abortSignal(signal));
+  check(error, '문서가 변경됐습니다. 목록을 다시 불러와주세요.');
+  if (data !== document.version + 1) throw new Error('완료 상태를 확인하지 못했습니다. 다시 시도해주세요.');
 }
 
 export type MemoSummary = FolderRecord & { updated_at: string };

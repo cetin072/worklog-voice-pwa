@@ -2,12 +2,50 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
 import { readFileSync } from 'node:fs';
+import { readCaptureEvidence, selectCaptureEvidence } from '../netlify/shared/capture-evidence.mjs';
 import { captureScheduleInput } from '../netlify/shared/capture-schedule-input.mjs';
 import { extractScheduleFromText } from '../netlify/shared/schedule-extract.mjs';
 import { classifyWorklogAction } from '../netlify/shared/action-engine-v1.mjs';
 register('./helpers/mobile-ts-loader.mjs', import.meta.url);
 const { createCaptureInbox } = await import('../mobile/src/features/capture/capture-inbox.ts');
 const now = '2026-10-31T00:00:00Z';
+const deadlineMail = [
+  '이전 다음', '[예시 기관] 표준사업장 조회 대상자', '명단 제출 요청 (12/4(금)까지)',
+  '보낸사람 예시 발신자 <sender@example.invalid>', '받는사람 recipient@example.invalid',
+  '2026년12월 2일(수) 오후 433', '첨부 1개', '조회 대상자 명단.xlsx',
+  '사업주 및 근로자 전원의 정보를 작성하여 회신해 주세요.',
+  '* 회신 기한: 12월 4일(금)까지', '* 회신 방법: 첨부된 엑셀 파일 형식 그대로 회신',
+].join('\n');
+
+test('a mail capture uses its reply deadline for a date-only task and sends only the subject and safe instructions', () => {
+  const result = captureScheduleInput(deadlineMail, '2026-12-02T12:00:00Z');
+  assert.deepEqual(result, {
+    kind: 'task', title: '[예시 기관] 표준사업장 조회 대상자 명단 제출 요청', date: '2026-12-04', time: '',
+    description: '첨부 엑셀 양식 그대로 회신', reason: 'mail_deadline',
+    transcript: '[예시 기관] 표준사업장 조회 대상자 명단 제출 요청', status: '진행중', followUp: '첨부 엑셀 양식 그대로 회신',
+  });
+  const wrapped = deadlineMail.replace('회신 기한: 12월', '회신기한：\n12월');
+  assert.deepEqual(captureScheduleInput(wrapped, '2027-01-01T00:00:00Z'), result);
+});
+
+test('mail deadlines handle year rollover and leave conflicting or timed deadlines for review', () => {
+  const yearEnd = deadlineMail.replace('12/4(금)', '1/4(월)').replace('12월 4일(금)', '1월 4일(월)').replace('12월 2일(수)', '12월 29일(화)');
+  assert.equal(captureScheduleInput(yearEnd, now).date, '2027-01-04');
+  for (const text of [
+    deadlineMail.replace('12월 4일(금)', '12월 7일(월)'),
+    deadlineMail.replace('12월 4일(금)', '12월 4일(목)'),
+    deadlineMail.replace('12월 4일(금)까지', '12월 4일(금) 오후 6시까지'),
+    deadlineMail.replace('* 회신 기한: 12월 4일(금)까지', ''),
+  ]) {
+    const decision = captureScheduleInput(text, now);
+    assert.equal(decision.kind, 'review');
+    assert.equal(decision.date, '');
+    assert.match(decision.title, /명단 제출 요청/);
+    assert.doesNotMatch(JSON.stringify(decision), /example\.invalid|오후 433/);
+  }
+  assert.equal(captureScheduleInput('명단 제출 요청 (12/4(금)까지)\n회신 기한: 12월 4일(금)까지', now).kind, 'review');
+});
+
 const reservation = [
   '서비스센터 알림톡', '채팅 종료', '알림톡 도착',
   '[서비스센터 예약 안내]', '■ 고객명: 예시 사용자', '고객번호: 1234567890',
@@ -41,6 +79,25 @@ test('an incomplete, conflicting, cancelled or past booking stays in review', ()
     assert.equal(result.time, '');
   }
   assert.equal(captureScheduleInput(reservation, '2026-12-07T01:00:00Z').reason, 'past_event');
+});
+
+test('yearless reservation date fields are bounded and cross New Year with a verified sent date', () => {
+  const sms = '12월 31일 목요일\n예약 날짜：1월 2일(토)\n예약 시간：09시30분\n오전 9:09';
+  assert.equal(captureScheduleInput(sms, '2026-12-31T01:00:00Z').startsAt, '2027-01-02T09:30:00+09:00');
+  for (const text of [
+    sms.replace('31일 목요일', '31일 금요일'),
+    sms.replace('1월 2일(토)', '1월 2일(금)'),
+    sms.replace('1월 2일(토)', '2월 30일'),
+    sms.replace('09시30분', '09시70분'),
+    sms.replace('09시30분', '9시'),
+    sms.replace('오전 9:09', '오후 2:00\n오전 9:09'),
+  ]) {
+    assert.equal(captureScheduleInput(text, '2026-12-31T01:00:00Z').kind, 'review', text);
+  }
+  assert.equal(captureScheduleInput(sms, '2027-01-02T01:00:00Z').reason, 'past_event');
+  const cropped = '예약날짜:12월 7일\n예약시간:오전 9시 30분';
+  assert.equal(captureScheduleInput(cropped, '2026-12-03T01:00:00Z').startsAt, '2026-12-07T09:30:00+09:00');
+  assert.equal(captureScheduleInput(cropped, '2026-07-01T01:00:00Z').kind, 'review');
 });
 
 const cardNow = '2026-11-28T08:19:00Z';
@@ -107,6 +164,51 @@ test('relative day uses chat date, never capture date or message clock', () => {
   const value=captureScheduleInput('2026년 11월 2일 월요일\n오후 11:30\n내일 오후 3시 회사에서 회의',now);
   assert.equal(value.kind,'schedule');assert.equal(value.date,'2026-11-03');assert.equal(value.time,'15:00');
   assert.equal(captureScheduleInput('오후 11:30\n내일 오후 3시 회의',now).kind,'review');
+});
+test('chat confirmations, changes and repeated dates agree on the device and server', async (t) => {
+  const capturedAt = '2026-12-04T21:00:00+09:00';
+  const header = '2026년 12월 4일 금요일';
+  const appointment = '내일 오전 11시';
+  const startsAt = '2026-12-05T11:00:00+09:00';
+  const changed = 'changed_or_multiple_conversations';
+  const ambiguous = 'ambiguous_date_or_time';
+  const cases = [
+    { lines: [header, appointment, '거기서 뵙겠습니다'], startsAt },
+    { lines: [header, appointment, '거기서 뵐게요'], startsAt },
+    { lines: [header, appointment, '거기서 뵐 예정입니다'], startsAt },
+    { lines: [header, appointment, '거기서 뵈어요'], startsAt },
+    { lines: [header, appointment, '네 내일 봬요'], startsAt },
+    { lines: [header, appointment, '네 내일 만나요'], startsAt },
+    { lines: [header, '내일 11시', '네 내일 봬요'], startsAt },
+    { lines: [header, appointment, '거기서 못 뵙겠습니다'], reason: changed },
+    { lines: [header, appointment, '내일은 못 봬요'], reason: changed },
+    { lines: [header, appointment, '거기서 뵐까요'], reason: changed },
+    { lines: [header, appointment, '뵐 수 있을까요'], reason: changed },
+    { lines: [header, appointment, '거기서 만날까요'], reason: changed },
+    { lines: [header, appointment, '거기서 만나요', '못 와요'], reason: changed },
+    { lines: [header, appointment, '거기서 만나요', '다음주로 미룰게요'], reason: changed },
+    { lines: [header, appointment, '거기서 만나요', '다음주로 미룹니다'], reason: changed },
+    { lines: [header, appointment, '모레 뵙겠습니다'], reason: ambiguous },
+    { lines: [header, appointment, '내일 3시에 뵙겠습니다'], reason: ambiguous },
+    { lines: [header, '오전 11시', '거기서 만나요'], reason: ambiguous },
+    { lines: [appointment, '거기서 뵙겠습니다'], reason: 'conversation_date_unknown' },
+  ];
+  for (const example of cases) {
+    await t.test(example.lines.join(' / '), () => {
+      const lines = [...example.lines, '오후 8:55'];
+      const evidence = readCaptureEvidence(selectCaptureEvidence(lines.map(text => ({ text }))));
+      for (const [path, input] of [['device', lines.join('\n')], ['server', evidence]]) {
+        const decision = captureScheduleInput(input, capturedAt);
+        if (example.startsAt) {
+          assert.equal(decision.kind, 'schedule', path);
+          assert.equal(decision.startsAt, example.startsAt, path);
+        } else {
+          assert.equal(decision.kind, 'review', path);
+          assert.equal(decision.reason, example.reason, path);
+        }
+      }
+    });
+  }
 });
 test('chat capture ignores attachment expiry and defaults an agreed pickup to the working-hours interpretation', () => {
   const chat = [
@@ -226,12 +328,12 @@ test('explicit restart preserves edited fields, advances the request only once, 
  assert.equal((await inbox.receive(image,'alice')).undone,true);
  await assert.rejects(inbox.restart(image.hash,'bob',original.requestId),/CAPTURE_ENTRY_MISSING/);
  const [a,b]=await Promise.all([inbox.restart(image.hash,'alice',original.requestId),inbox.restart(image.hash,'alice',original.requestId)]);
- assert.equal(a.requestId,b.requestId);assert.equal(a.requestId,original.requestId+'-raaaaaaaa-aaaa-4aaa-8aaa-000000000001');assert.equal(a.saved,undefined);assert.equal(a.undone,undefined);
+ assert.equal(a.requestId,b.requestId);assert.equal(a.requestId,original.requestId+'-raaaaaaaaaaaa000000000001');assert.equal(a.saved,undefined);assert.equal(a.undone,undefined);
  assert.deepEqual(a.restartDetails,cancelled.details);
  await assert.rejects(inbox.put(cancelled),/CAPTURE_REGISTRATION_CHANGED/);
  inbox=createCaptureInbox(storage,nonce);const recovered=await inbox.receive(image,'alice');assert.equal(recovered.requestId,a.requestId);assert.deepEqual(recovered.restartDetails,cancelled.details);
  await inbox.put({...recovered,saved:{pageId:'new-record'},undone:true});
- const next=await inbox.restart(image.hash,'alice',recovered.requestId);assert.equal(next.requestId,original.requestId+'-raaaaaaaa-aaaa-4aaa-8aaa-000000000002');
+ const next=await inbox.restart(image.hash,'alice',recovered.requestId);assert.equal(next.requestId,original.requestId+'-raaaaaaaaaaaa000000000002');
 });
 
 test('legacy QA counter receipts remain readable while new installations use distinct random request IDs',async()=>{
@@ -242,6 +344,25 @@ test('legacy QA counter receipts remain readable while new installations use dis
  const b=createCaptureInbox(storage(),()=> 'bbbbbbbb-bbbb-4bbb-8bbb-000000000001');
  const aa=await a.restart(hash,'alice',row.requestId),bb=await b.restart(hash,'alice',row.requestId);
  assert.notEqual(aa.requestId,bb.requestId);assert.equal((await a.get(hash,'alice')).requestId,aa.requestId);
+});
+
+test('a legacy rejected restart gets one valid ID and can attach the image again', async () => {
+  const hash = 'f'.repeat(64);
+  const requestId = `capture-${hash}-raaaaaaaa-aaaa-4aaa-8aaa-000000000001`;
+  const decision = captureScheduleInput('날짜 확인 후 방문', now);
+  let value = JSON.stringify([{ hash, requestId, owner: 'alice', recordedAt: now, decision,
+    restartDetails: { title: '확인이 필요한 방문', dueDate: '', dueTime: '' } }]);
+  const storage = { getItem: async () => value, setItem: async (_key, next) => { value = next; } };
+  const inbox = createCaptureInbox(storage);
+  const pending = await inbox.get(hash, 'alice');
+  assert.equal(requestId.length, 110);
+  assert.equal(pending.requestId.length, 98);
+  assert.equal(pending.decision, undefined);
+  assert.equal(pending.restartDetails, undefined);
+  const image = await inbox.receive({ hash, uri: 'file:///private/reimported' }, 'alice');
+  assert.equal(image.uri, 'file:///private/reimported');
+  assert.equal(image.requestId, pending.requestId);
+  assert.equal((await createCaptureInbox(storage).get(hash, 'alice')).requestId, pending.requestId);
 });
 
 test('booking metadata between the venue and date cannot become the title', () => {

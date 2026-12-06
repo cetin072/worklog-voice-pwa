@@ -18,6 +18,7 @@ const INSTITUTIONS = new Set(["태장","미래여성가족진흥원","기타"]);
 const STATUSES = new Set(["완료","진행중","대기","확인필요"]);
 const TYPES = new Set(["완료업무","할 일","회의·통화","지출·세무","지시·위임","아이디어","문제·확인","기타"]);
 const TRUSTED_INSTITUTION_SOURCES = new Set(["user_selected","user_confirmed"]);
+const MINHWA_VOICE_ALIAS = /(?<![\p{L}\p{N}])미나\s*선생님(?=$|[^\p{L}\p{N}]|(?:한테|에게|께|이랑|과|와|의|이|은|을)(?=$|[^\p{L}\p{N}]))/gu;
 
 function json(status:number, body:Record<string,unknown>){
   return new Response(JSON.stringify(body), {
@@ -190,6 +191,21 @@ export default async (req:Request, _context:Context) => {
   const sourceType=["direct","voice","call","meeting","mail","capture","scan","notion","import","other"].includes(requestedSourceType)
     ? requestedSourceType
     : "direct";
+  const primaryUrl=primaryRequested ? Netlify.env.get("SUPABASE_URL") : undefined;
+  const primaryPublishableKey=primaryRequested ? Netlify.env.get("SUPABASE_PUBLISHABLE_KEY") : undefined;
+  let useMinhwaAlias=false;
+  if(primaryUrl && primaryPublishableKey && idem && sourceType==="voice" && transcript.search(MINHWA_VOICE_ALIAS)>=0){
+    try{
+      const client=createSupabaseDataCoreRestClient({supabaseUrl:primaryUrl,publishableKey:primaryPublishableKey,accessToken});
+      const folders=await client.rpc("list_my_work_folders",{},{signal:AbortSignal.timeout(1200)});
+      if(Array.isArray(folders)){
+        const names=folders.map(folder=>String(folder?.name || "").normalize("NFKC").trim());
+        useMinhwaAlias=names.includes("민화") && !names.includes("미나");
+      }
+    }catch{
+      // The optional context lookup must not prevent voice recording from saving.
+    }
+  }
   const assignee=String(body.assignee||"").trim();
   const followUp=String(body.followUp||"").trim();
   const hasManualExtras=Boolean(body.amount !== undefined && body.amount !== null && body.amount !== "")
@@ -207,16 +223,18 @@ export default async (req:Request, _context:Context) => {
     && !requestedType;
 
   function classifiedRecord(segment:string,clientRequestId:string,index:number|null=null,total:number|null=null){
-    const segmentSchedule=worklogSchedule(segment,recordedAtValue,index===null ? explicitDueDate : "",index===null ? body.dueTime : undefined);
+    // Store the original segment as provenance even when the title is corrected.
+    const interpreted=useMinhwaAlias ? segment.replaceAll(MINHWA_VOICE_ALIAS,"민화 선생님") : segment;
+    const segmentSchedule=worklogSchedule(interpreted,recordedAtValue,index===null ? explicitDueDate : "",index===null ? body.dueTime : undefined);
     const segmentAction=classifyWorklogAction({
-      transcript:segment,
+      transcript:interpreted,
       recordedAt:recordedAtValue,
       explicitType:index===null ? requestedType : "",
       schedule:segmentSchedule,
     });
     const segmentStatus=(index===null ? requestedStatus : "") || (segmentAction.needsReview ? "확인필요" : "진행중");
     const segmentType=(index===null ? requestedType : "") || (segmentAction.kind==="schedule" ? "회의·통화" : segmentAction.kind==="task" ? "할 일" : "기타");
-    const segmentClean=String(segmentSchedule.text || segment).trim() || segment;
+    const segmentClean=String(segmentSchedule.text || interpreted).trim() || interpreted;
     const actionEngine={
       version:"action-engine-v1",
       kind:segmentAction.kind,
@@ -260,8 +278,8 @@ export default async (req:Request, _context:Context) => {
     : [];
 
   if(primaryRequested){
-    const supabaseUrl=Netlify.env.get("SUPABASE_URL");
-    const publishableKey=Netlify.env.get("SUPABASE_PUBLISHABLE_KEY");
+    const supabaseUrl=primaryUrl;
+    const publishableKey=primaryPublishableKey;
     if(!supabaseUrl || !publishableKey) return json(503,{error:"Data Core primary 저장 설정이 아직 준비되지 않았습니다. 원문은 그대로 유지되어 재시도할 수 있습니다."});
     if(!requestId || !idem) return json(400,{error:"Data Core 저장에는 유효한 저장 요청 ID가 필요합니다."});
 

@@ -39,6 +39,15 @@ test('cold share is retained before login and warm URL shares work without AppSt
  h.setActor('alice');h.render();await settle();h.setRaw('content://gallery/b');h.url();await settle();
  assert.equal((await h.inbox.get('b'.repeat(64),'alice')).owner,'alice');assert.equal(h.clears.length,2);
 });
+test('sharing the same image again refreshes the result route for its existing record', async () => {
+  const h = harness();
+  h.setRaw('content://gallery/a'); h.render(); await settle();
+  h.setRaw('content://gallery/a'); h.url(); await settle();
+  const [first, second] = h.routes;
+  assert.equal(first.params.hash, second.params.hash);
+  assert.notEqual(first.params.shareAttempt, second.params.shareAttempt);
+  assert.equal(h.clears.length, 2);
+});
 test('a newer warm intent is queued and never cleared by an earlier copy',async()=>{
  const h=harness();let release;h.defer(uri=>uri.endsWith('a')?new Promise(r=>release=()=>r({hash:'a'.repeat(64),uri:'file:///private/a'})):Promise.resolve({hash:'b'.repeat(64),uri:'file:///private/b'}));
  h.setRaw('content://gallery/a');h.render();await settle();h.setRaw('content://gallery/b');h.url();release();await settle();

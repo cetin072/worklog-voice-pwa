@@ -1,5 +1,4 @@
 import * as Crypto from 'expo-crypto';
-import { captureScheduleInput } from '../../../../netlify/shared/capture-schedule-input.mjs';
 import { secureSessionStorage } from '@/src/platform/secure-storage';
 import { saveWorklog, readWorklogDetails, updateWorklogDetails, deleteWorklog } from '@/src/platform/worklog-api';
 import { getFreshAccessToken } from '@/src/platform/authenticated-access';
@@ -8,7 +7,8 @@ import { synchronizeSavedScheduleReminders, synchronizeEditedWorklogReminder, ca
 import { reminderSessionEpoch } from '@/src/features/schedule/schedule-reminder-snapshot';
 import { readOwnedReminderSnapshots } from '@/src/features/schedule/schedule-reminder-snapshot';
 import { findWorklogReminder } from '@/src/features/schedule/worklog-reminder-adapter';
-import { recognizeCapture } from './capture-ocr';
+import { recognizeCaptureLines } from './capture-ocr';
+import { interpretCapture } from './capture-interpretation';
 import { removeCaptureImage } from './capture-files';
 import { createCaptureInbox, type CaptureEntry } from './capture-inbox';
 
@@ -42,6 +42,15 @@ async function captureToken(client: PlatformSupabaseClient, owner: string | null
   if (user.error || user.data.user?.id !== owner) throw new Error('CAPTURE_ACCOUNT_CHANGED');
   return token;
 }
+async function readCaptureImage(uri: string, client: PlatformSupabaseClient, owner: string) {
+  const lines = await recognizeCaptureLines(uri);
+  if (!lines.some(line => line.text.trim())) throw new Error('CAPTURE_NO_TEXT');
+  return interpretCapture(lines, await captureToken(client, owner));
+}
+function readCaptureRecord(client: PlatformSupabaseClient, recordId: string, owner: string) {
+  return client.from('work_records').select('id,created_by_user_id,status')
+    .eq('id', recordId).eq('created_by_user_id', owner).single();
+}
 export function processCapture(entry: CaptureEntry, client: PlatformSupabaseClient, owner: string) {
   const run = tail.then(async () => {
     const guard = reminderSessionEpoch.capture();
@@ -52,10 +61,10 @@ export function processCapture(entry: CaptureEntry, client: PlatformSupabaseClie
     if (latest?.hash !== entry.hash) throw new Error('CAPTURE_NEWER_SHARE_PENDING');
     entry = latest;
     if (entry.undone) return entry;
+    const reviewImage = entry.saved && entry.decision?.kind === 'review' && !entry.restartDetails ? entry.uri : undefined;
     if (!entry.decision) {
       if (!entry.uri) throw new Error('CAPTURE_IMAGE_MISSING');
-      const text = await recognizeCapture(entry.uri);
-      entry = { ...entry, decision: captureScheduleInput(text) };
+      entry = { ...entry, decision: await readCaptureImage(entry.uri, client, owner) };
       await current(); await captureInbox.put(entry);
     }
     if (!entry.saved) {
@@ -63,7 +72,10 @@ export function processCapture(entry: CaptureEntry, client: PlatformSupabaseClie
       await current();
       const result = await saveWorklog(await captureToken(client, owner), decision.transcript, {
         sourceType: 'capture', clientRequestId: entry.requestId, recordedAt: entry.recordedAt, status: decision.status, followUp: decision.followUp,
-        ...(decision.reason === 'labeled_event' ? { type: '회의·통화', dueDate: decision.date, dueTime: decision.time } : {}),
+        ...(decision.kind === 'task' && !entry.restartDetails
+          ? { type: '할 일', dueDate: decision.date, dueTime: '' }
+          : decision.kind === 'note' && !entry.restartDetails ? { type: '아이디어' }
+          : decision.reason === 'labeled_event' ? { type: '회의·통화', dueDate: decision.date, dueTime: decision.time } : {}),
       });
       const id = result.dataCoreWorkRecordId || result.pageId;
       if (!id) throw new Error('CAPTURE_SAVE_UNCONFIRMED');
@@ -75,14 +87,15 @@ export function processCapture(entry: CaptureEntry, client: PlatformSupabaseClie
     // A replayed save can point at an already-cancelled record from the other
     // installation. Read its owned status before claiming another success.
     const savedId = entry.saved!.dataCoreWorkRecordId || entry.saved!.pageId!;
-    const state = await client.from('work_records').select('id,created_by_user_id,status')
-      .eq('id', savedId).eq('created_by_user_id', owner).single();
+    const state = await readCaptureRecord(client, savedId, owner);
     await current();
     if (state.error || state.data?.id !== savedId || state.data?.created_by_user_id !== owner) throw new Error('CAPTURE_RECORD_UNCONFIRMED');
     if (state.data.status === 'cancelled') {
       const details = await readWorklogDetails(await captureToken(client, owner), savedId);
       await current();
-      entry = { ...entry, details, undone: true }; await captureInbox.put(entry);
+      const retryImage = entry.decision?.kind === 'review' && !details.dueDate && !details.dueTime ? entry.uri : undefined;
+      if (entry.uri && !retryImage) await removeCaptureImage(entry.uri);
+      entry = { ...entry, details, undone: true, uri: retryImage, suggestion: undefined }; await captureInbox.put(entry);
       return entry;
     }
     if (entry.restartDetails) {
@@ -111,6 +124,15 @@ export function processCapture(entry: CaptureEntry, client: PlatformSupabaseClie
       entry = { ...entry, reviewContentApplied: true };
       await captureInbox.put(entry);
     }
+    if (reviewImage && state.data.status === 'needs_review') {
+      const details = await readWorklogDetails(await captureToken(client, owner), savedId);
+      if (!details.dueDate && !details.dueTime) {
+        const decision = await readCaptureImage(reviewImage, client, owner);
+        const suggestion = decision.kind === 'schedule' || decision.kind === 'task' ? { ...decision, kind: decision.kind } : undefined;
+        entry = { ...entry, details, suggestion };
+      } else entry = { ...entry, details, suggestion: undefined };
+      await current(); await captureInbox.put(entry);
+    }
     captureChanges.publish({ owner, recordId: entry.saved!.dataCoreWorkRecordId || entry.saved!.pageId!, dueDate: entry.details?.dueDate || entry.decision?.date || '' });
     // Storage success and reminder success are deliberately separate.
     const ids = entry.saved?.scheduleIds || (entry.saved?.scheduleId ? [entry.saved.scheduleId] : []);
@@ -132,7 +154,7 @@ export function processCapture(entry: CaptureEntry, client: PlatformSupabaseClie
   });
   tail = run.catch(() => undefined); return run;
 }
-export async function editCapture(client: PlatformSupabaseClient, entry: CaptureEntry, input: { title: string; dueDate: string; dueTime: string }) {
+export async function editCapture(client: PlatformSupabaseClient, entry: CaptureEntry, input: { title: string; dueDate: string; dueTime: string; actionKind?: 'task' }) {
   const guard = reminderSessionEpoch.capture();
   const recordId = entry.saved?.dataCoreWorkRecordId || entry.saved?.pageId;
   if (!recordId) throw new Error('CAPTURE_SAVE_UNCONFIRMED');
@@ -140,7 +162,7 @@ export async function editCapture(client: PlatformSupabaseClient, entry: Capture
   let schedule = result.schedule || null;
   let reminderWarning: string | undefined;
   const remember = async () => {
-    entry = { ...entry, saved: { ...entry.saved, scheduleCreated: schedule?.status === 'confirmed', scheduleId: schedule?.id, scheduleIds: schedule ? [schedule.id] : [], schedule: schedule || undefined },
+    entry = { ...entry, suggestion: undefined, saved: { ...entry.saved, scheduleCreated: schedule?.status === 'confirmed', scheduleId: schedule?.id, scheduleIds: schedule ? [schedule.id] : [], schedule: schedule || undefined },
       details: { title: result.title ?? input.title, dueDate: result.dueDate ?? input.dueDate, dueTime: result.dueTime ?? input.dueTime },
       decision: entry.decision ? { ...entry.decision, title: result.title ?? input.title, date: result.dueDate ?? input.dueDate, time: result.dueTime ?? input.dueTime } : undefined, reminderWarning };
     try { await captureInbox.put(entry); }
@@ -170,6 +192,29 @@ export async function editCapture(client: PlatformSupabaseClient, entry: Capture
   }
   await remember();
   return { ...result, schedule, scheduleCreated: schedule?.status === 'confirmed', reminderWarning, entry };
+}
+export async function applyCaptureSuggestion(client: PlatformSupabaseClient, entry: CaptureEntry) {
+  const suggestion = entry.suggestion;
+  const recordId = entry.saved?.dataCoreWorkRecordId || entry.saved?.pageId;
+  const owner = entry.owner;
+  if (!suggestion || !recordId || !owner) throw new Error('CAPTURE_SUGGESTION_MISSING');
+  if (suggestion.kind === 'schedule' && !(Date.parse(`${suggestion.date}T${suggestion.time}:00+09:00`) > Date.now())) {
+    throw new Error('이미 지난 일정입니다. 날짜를 다시 확인해주세요.');
+  }
+  const token = await captureToken(client, owner);
+  const { data, error } = await readCaptureRecord(client, recordId, owner);
+  if (error || data?.id !== recordId || data?.created_by_user_id !== owner || data?.status !== 'needs_review') {
+    throw new Error('기록 상태가 바뀌었습니다. 업무 목록에서 최신 내용을 확인해주세요.');
+  }
+  const details = await readWorklogDetails(token, recordId);
+  const title = details.title === entry.decision?.title ? suggestion.title : details.title;
+  if ((details.dueDate || details.dueTime) && (details.dueDate !== suggestion.date || details.dueTime !== suggestion.time)) {
+    throw new Error('이미 다른 날짜가 저장되어 있습니다. 업무 목록에서 확인해주세요.');
+  }
+  return editCapture(client, { ...entry, decision: suggestion }, {
+    title, dueDate: suggestion.date, dueTime: suggestion.time,
+    ...(suggestion.kind === 'task' ? { actionKind: 'task' as const } : {}),
+  });
 }
 export async function undoCapture(client: PlatformSupabaseClient, entry: CaptureEntry) {
   const guard = reminderSessionEpoch.capture();

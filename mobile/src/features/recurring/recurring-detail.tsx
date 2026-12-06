@@ -8,7 +8,7 @@ import { Alert, Pressable, StyleSheet, View } from 'react-native';
 import { shiftDay } from '../home/home-calendar-model';
 import { ManualWorkInput } from '../work/manual-work-input';
 import { RepeatOptions } from './repeat-options';
-import { repeatOccurrences, repeatHistory, repeatSummary, validDay, validateRule, type RepeatingWork, type RepeatOccurrence, type RepeatRule } from './recurrence-model';
+import { repeatOccurrences, repeatOverviewRows, repeatRuleLabel, repeatSummary, validDay, validateRule, type RepeatingWork, type RepeatOccurrence, type RepeatRule } from './recurrence-model';
 import type { RepeatCommand } from './recurrence-store';
 
 export function RecurringDetail({work,today,busy,onMutate,onClose,selected,focusDate}: {work:RepeatingWork;today:string;busy:boolean;onMutate(command:RepeatCommand):Promise<boolean>;onClose():void;selected?:RepeatOccurrence|null;focusDate?:string}) {
@@ -19,7 +19,7 @@ export function RecurringDetail({work,today,busy,onMutate,onClose,selected,focus
  const [time,setTime]=useState(selected?.time||revision.time);
  const [target,setTarget]=useState<RepeatOccurrence|null>(selected||null);
  const [next,setNext]=useState('');
- const rows=repeatOccurrences(work,`${year}-01-01`,`${year}-12-31`), summary=repeatSummary(repeatHistory(work,shiftDay(today,90)),today);
+ const rows=repeatOccurrences(work,`${year}-01-01`,`${year}-12-31`), summary=repeatSummary(repeatOverviewRows(work,today),today);
  const button=(label:string,action:()=>void,disabled=busy)=><Pressable accessibilityRole="button" disabled={disabled} style={s.button} onPress={action}><Text style={s.link}>{label}</Text></Pressable>;
  const send=async(command:RepeatCommand)=>{if(await onMutate(command)){setEditing(null);setError('');}};
  const command=(row:RepeatOccurrence,op:'complete'|'undo'|'skip'):RepeatCommand=>({op,key:row.key,originalDate:row.originalDate});
@@ -33,6 +33,7 @@ export function RecurringDetail({work,today,busy,onMutate,onClose,selected,focus
  const paused=work.state.pauses.some(p=>!p.to);
  return <View style={s.root}>
   <View style={s.row}><Text style={s.title}>{revision.title}</Text>{button('닫기',onClose,false)}</View>
+  {revision.rule.kind === 'monthly-weekday' ? <Text style={s.meta}>{repeatRuleLabel(revision.rule)}</Text> : null}
   <Text style={s.meta}>전체 · 완료 {summary.completed} · 지난 미완료 {summary.missed} · 건너뜀 {summary.skipped}</Text>
   <Text style={s.meta}>마지막 완료 {summary.lastCompleted||'없음'} · 다음 예정 {summary.nextDate||'이 기간에 없음'}</Text>
   {work.state.endedOn?<Text style={s.meta}>{work.state.endedOn} 종료 · 이력 보존</Text>:<View style={s.row}>

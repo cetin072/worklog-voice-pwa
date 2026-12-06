@@ -9,7 +9,7 @@ import { importCaptureFromGallery } from './capture-gallery';
 import { LineIcon } from '@/src/ui/line-icon';
 
 
-export function CaptureImportButton({ compact = false, disabled = false, label, palette: paletteOverride }: { compact?: boolean; disabled?: boolean; label?: string; palette?: HomePalette }) {
+export function CaptureImportButton({ compact = false, disabled = false, label, onFinish, palette: paletteOverride }: { compact?: boolean; disabled?: boolean; label?: string; onFinish?: () => void; palette?: HomePalette }) {
   const styles = useThemeStyles(themedStyles);
   const mobileTheme = useMobileTheme();
   const palette = paletteOverride ?? mobileTheme.palette;
@@ -25,7 +25,7 @@ export function CaptureImportButton({ compact = false, disabled = false, label, 
     const current = () => mounted.current && account.current === owner;
     try { await importCaptureFromGallery(owner, current, hash => router.push({ pathname: '/capture', params: { hash } })); }
     catch { if (current()) { const message = '이미지를 가져오지 못했습니다. 다시 선택하거나 갤러리에서 공유해주세요.'; if (compact) Alert.alert('사진 가져오기', message); else setError(message); } }
-    finally { pending.current = false;if (mounted.current) setBusy(false); }
+    finally { pending.current = false;if (mounted.current) { setBusy(false); onFinish?.(); } }
   }
   if (Platform.OS !== 'android') return null;
   if (compact) return <Pressable accessibilityRole="button" accessibilityLabel="사진 · 캡처 가져오기" accessibilityHint="갤러리에서 사진이나 캡처 한 장을 선택해 업무로 등록합니다" disabled={busy || !owner || disabled} onPress={() => void choose()} style={[label ? styles.homeButton : styles.quickButton, busy || disabled ? styles.disabled : null]}>

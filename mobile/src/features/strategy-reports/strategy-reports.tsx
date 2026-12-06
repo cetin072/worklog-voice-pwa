@@ -12,7 +12,7 @@ import { workspaceStyles as workspaceThemes } from '../../ui/workspace-styles';
 import { TaejangMenuTile, taejangMenuTitles } from '../../ui/taejang-menu';
 import { seoulDate } from '../home/home-calendar-model';
 import { strategyReportLinkParts } from './strategy-report-links';
-import { canUseStrategyReportSource, loadStrategyReportMonth, StrategyReportDenied, type StrategyReport } from './strategy-report-api';
+import { canUseStrategyReportSource, loadStrategyReportMonth, StrategyReportDenied, strategyReportSlotLabel, type StrategyReport } from './strategy-report-api';
 
 const themedStyles = createThemedStyles(mobileTheme => StyleSheet.create({
   screen: { flex: 1, backgroundColor: mobileTheme.colors.background },
@@ -187,7 +187,7 @@ export function TaejangStrategyReports({ access }: { access: ReturnType<typeof u
         <ScrollView key={viewingReport ? selectedId : 'list'}
           contentContainerStyle={[reportStyles.content, { paddingBottom: insets.bottom + mobileTheme.spacing.section }]}>
           {selectedReport ? <View style={workspaceStyles.card}>
-            <Text style={workspaceStyles.empty}>{selectedReport.date} · {selectedReport.slot === 'morning' ? '오전' : '오후'}</Text>
+            <Text style={workspaceStyles.empty}>{selectedReport.date} · {strategyReportSlotLabel[selectedReport.slot]}</Text>
             <Text accessibilityRole="header" style={workspaceStyles.title}>{selectedReport.title}</Text>
             <StrategyReportBody content={selectedReport.content} />
           </View> : viewingReport ? <Text accessibilityLiveRegion="polite">전략보고를 불러오는 중입니다.</Text> : <>
@@ -206,7 +206,7 @@ export function TaejangStrategyReports({ access }: { access: ReturnType<typeof u
             {state?.month === month && state.limited ? <Text>일부 기록만 표시됩니다.</Text> : null}
             {reports.map(item => <Pressable accessibilityRole="button" key={item.id} style={workspaceStyles.card}
               onPress={() => setSelectedId(item.id)}>
-              <Text style={workspaceStyles.empty}>{item.date} · {item.slot === 'morning' ? '오전' : '오후'}</Text>
+              <Text style={workspaceStyles.empty}>{item.date} · {strategyReportSlotLabel[item.slot]}</Text>
               <Text style={workspaceStyles.title}>{item.title}</Text>
             </Pressable>)}
           </>}

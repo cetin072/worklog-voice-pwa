@@ -84,11 +84,19 @@ raise SystemExit(1)
 PY
 }
 
+open_capture_menu() {
+  local xml="$1" coords x y
+  coords="$(find_node_center "$xml" '기록 메뉴 열기')"
+  read -r x y <<< "$coords"
+  adb shell input tap "$x" "$y"
+  dump_window /sdcard/worklog-capture-menu.xml "$xml"
+}
+
 rendered=0
 for attempt in $(seq 1 24); do
   dump_window /sdcard/worklog-window.xml "$WINDOW_XML"
 
-  if grep -q '설정 열기' "$WINDOW_XML" && grep -q '음성 기록 시작' "$WINDOW_XML"; then
+  if grep -q '설정 열기' "$WINDOW_XML" && grep -q '기록 메뉴 열기' "$WINDOW_XML"; then
     rendered=1
     break
   fi
@@ -158,7 +166,7 @@ if ! grep -q '내 업무공간' /tmp/worklog-settings-return.xml; then
 fi
 adb shell input keyevent KEYCODE_BACK
 dump_window /sdcard/worklog-home-return.xml /tmp/worklog-home-return.xml
-if ! grep -q '음성 기록 시작' /tmp/worklog-home-return.xml; then
+if ! grep -q '기록 메뉴 열기' /tmp/worklog-home-return.xml; then
   echo "Production journal close did not return to HomeScreenApp."
   cat /tmp/worklog-home-return.xml
   exit 1
@@ -166,6 +174,7 @@ fi
 
 # The floating dock wrapper must be pass-through: its actual side action opens
 # the production direct-input screen and Home remains reachable afterwards.
+open_capture_menu /tmp/worklog-home-return.xml
 MANUAL_COORDS="$(find_node_center /tmp/worklog-home-return.xml "업무 직접 입력 열기")"
 read -r MANUAL_X MANUAL_Y <<<"$MANUAL_COORDS"
 adb shell input tap "$MANUAL_X" "$MANUAL_Y"
@@ -182,7 +191,7 @@ read -r CLOSE_X CLOSE_Y <<<"$CLOSE_COORDS"
 adb shell input tap "$CLOSE_X" "$CLOSE_Y"
 sleep 1
 dump_window /sdcard/worklog-home-after-manual.xml /tmp/worklog-home-after-manual.xml
-if ! grep -q '음성 기록 시작' /tmp/worklog-home-after-manual.xml; then
+if ! grep -q '기록 메뉴 열기' /tmp/worklog-home-after-manual.xml; then
   echo "Quick Voice side-action close did not return to HomeScreenApp."
   cat /tmp/worklog-home-after-manual.xml
   exit 1
@@ -199,6 +208,7 @@ fi
 # Tap the actual Quick Voice Pressable. Audio streaming keeps React Native busy
 # enough that uiautomator may not produce a post-tap XML dump, so verify the
 # VoiceRecorderCard's state transition through the release runtime log instead.
+open_capture_menu /tmp/worklog-home-after-manual.xml
 MIC_COORDS="$(find_node_center /tmp/worklog-home-after-manual.xml "음성 기록 시작")"
 read -r MIC_X MIC_Y <<<"$MIC_COORDS"
 adb shell input tap "$MIC_X" "$MIC_Y"
@@ -240,7 +250,7 @@ read -r CANCEL_X CANCEL_Y <<<"$CANCEL_COORDS"
 adb shell input tap "$CANCEL_X" "$CANCEL_Y"
 sleep 1
 dump_window /sdcard/worklog-cancel-after.xml /tmp/worklog-cancel-after.xml
-if ! grep -q '음성 기록 시작' /tmp/worklog-cancel-after.xml; then
+if ! grep -q '기록 메뉴 열기' /tmp/worklog-cancel-after.xml; then
   echo "Quick Voice cancel did not return HomeScreenApp recorder to idle."
   cat /tmp/worklog-cancel-after.xml
   exit 1
@@ -269,6 +279,7 @@ adb shell input keyevent KEYCODE_BACK
 GALLERY_COORDS=""
 for attempt in 1 2 3 4 5; do
   dump_window /sdcard/worklog-gallery-home.xml /tmp/worklog-gallery-home.xml
+  if grep -q '기록 메뉴 열기' /tmp/worklog-gallery-home.xml; then open_capture_menu /tmp/worklog-gallery-home.xml; fi
   GALLERY_COORDS="$(find_node_center /tmp/worklog-gallery-home.xml "사진 · 캡처 가져오기" last || true)"
   if [[ -n "$GALLERY_COORDS" ]]; then break; fi
   adb shell input swipe 500 1500 500 500 300

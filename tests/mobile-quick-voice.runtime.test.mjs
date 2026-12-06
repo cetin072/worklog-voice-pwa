@@ -37,12 +37,20 @@ test('Quick Voice uses the spoken date and time for any title and respects expli
   const previousFetch = globalThis.fetch, previousNetlify = globalThis.Netlify;
   globalThis.Netlify = { env: { get: key => ({ WORKLOG_DATA_CORE_PRIMARY_ENABLED: 'true', SUPABASE_URL: 'https://synthetic.invalid', SUPABASE_PUBLISHABLE_KEY: 'synthetic-key', WORKLOG_DATA_SCHEMA: 'worklog' })[key] } };
   const writes = [];
+  let folders = [], folderLookups = 0;
   const scheduleId = '55555555-5555-4555-8555-555555555555';
   globalThis.fetch = async (input, init) => {
     const url = new URL(input);
     if (url.pathname === '/api/worklog') return handler(new Request(url, init), {});
     if (url.pathname === '/api/record-normalize') return Response.json({}, { status: 202 });
     assert.equal(url.origin, 'https://synthetic.invalid');
+    if (url.pathname === '/rest/v1/rpc/list_my_work_folders') {
+      folderLookups++;
+      assert.equal(init.headers.authorization, 'Bearer synthetic-token');
+      assert.equal(init.headers['Content-Profile'], 'worklog');
+      assert.ok(init.signal instanceof AbortSignal);
+      return folders === null ? Response.json({ code: 'PGRST202' }, { status: 404 }) : Response.json(folders);
+    }
     assert.equal(url.pathname, '/rest/v1/rpc/save_my_worklog_with_schedule_v2');
     const write = JSON.parse(init.body);
     writes.push(write);
@@ -50,6 +58,7 @@ test('Quick Voice uses the spoken date and time for any title and respects expli
       user_id: '11111111-1111-4111-8111-111111111111', workspace_id: '22222222-2222-4222-8222-222222222222',
       work_record_id: '33333333-3333-4333-8333-333333333333', source_ref_id: '44444444-4444-4444-8444-444444444444',
       schedule_id: write.p_schedule_title ? scheduleId : null,
+      title: write.p_schedule_title, starts_at: write.p_schedule_starts_at, status: 'confirmed', all_day: false,
     }]);
   };
   try {
@@ -60,6 +69,11 @@ test('Quick Voice uses the spoken date and time for any title and respects expli
       ['시제품 점검 내일 오전 10시', 'schedule', '시제품 점검', '2026-12-25T10:00:00+09:00'],
       ['시제품 점검 내일 10:00', 'schedule', '시제품 점검', '2026-12-25T10:00:00+09:00'],
       ['자료 정리하기 12월 25일 오전 열시', 'schedule', '자료 정리하기', '2026-12-25T10:00:00+09:00'],
+      ['내일 장비 받기 내일 오전 9시 30분.', 'schedule', '장비 받기', '2026-12-25T09:30:00+09:00'],
+      ['내일 장비 받기 내일 오전 아홉시 삼십분.', 'schedule', '장비 받기', '2026-12-25T09:30:00+09:00'],
+      ['내일 장비 받기 내일 오전 아홉시 삼십분까지', 'task', null, '2026-12-25T09:30:00+09:00'],
+      ['내일 장비 받기 모레 오전 아홉시 삼십분', 'task', null, null],
+      ['내일 장비 확인. 내일 오전 아홉시 삼십분 자료 받기', 'task', null, null],
       ['메모: 내일 오전 열시 담당자 미팅', 'note', null, '2026-12-25T10:00:00+09:00'],
       ['내일 오전 열시 자료 정리 할 일로 등록', 'task', null, '2026-12-25T10:00:00+09:00'],
       ['내일 저녁 일곱 시까지 답사 보고서 제출', 'task', null, '2026-12-25T19:00:00+09:00'],
@@ -84,6 +98,27 @@ test('Quick Voice uses the spoken date and time for any title and respects expli
       assert.ok(saved.dataCoreWorkRecordId, text);
     }
     assert.equal(writes.length, cases.length);
+    assert.equal(folderLookups, 0, 'the usual save path skips optional vocabulary lookup');
+
+    const alias = '내일 미나 선생님께 재료 받기 내일 오전 9시 30분.';
+    async function saveAlias(text, sourceType = 'voice') {
+      return saveWorklog('synthetic-token', text, { sourceType, recordedAt: decemberAudio.createdAt, clientRequestId: `synthetic-voice-${writes.length}` });
+    }
+    folders = [{ name: '민화' }];
+    const corrected = await saveAlias(alias);
+    assert.equal(corrected.cleanTranscript, '민화 선생님께 재료 받기');
+    assert.equal(corrected.schedule.title, '민화 선생님께 재료 받기');
+    assert.equal(corrected.schedule.startsAt, '2026-12-25T09:30:00+09:00');
+    assert.equal(writes.at(-1).p_original_text, alias);
+    assert.equal(writes.at(-1).p_metadata.actionEngine.needsReview, false);
+    assert.equal((await saveAlias(alias.replace('미나', '김미나'))).schedule.title, '김미나 선생님께 재료 받기');
+    assert.equal((await saveAlias(alias, 'direct')).schedule.title, '미나 선생님께 재료 받기');
+    assert.equal(folderLookups, 1);
+    for (const context of [[], [{ name: '민화' }, { name: '미나' }], null]) {
+      folders = context;
+      assert.equal((await saveAlias(alias)).schedule.title, '미나 선생님께 재료 받기');
+    }
+    assert.equal(folderLookups, 4);
   } finally {
     globalThis.fetch = previousFetch;
     globalThis.Netlify = previousNetlify;

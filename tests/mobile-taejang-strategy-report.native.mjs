@@ -122,6 +122,7 @@ test('reads canonical report with the current session using only GET and preserv
     assert.equal(options.redirect, 'error');
     assert.equal(options.cache, 'no-store');
     assert.equal(options.headers.authorization, 'Bearer fixture-token');
+    assert.equal(options.headers['x-strategy-report-slots'], '3');
     assert.equal(options.body, undefined);
     return allowed([early, report]);
   });
@@ -304,4 +305,17 @@ test('hides the shortcut and report data after the ERP denies access or the acco
     const ui = await mount(t, async () => Response.json({}, { status: 503 }));
     assert.equal(ui.content(), '');
   });
+});
+
+test('opens the midday report in the existing private menu and keeps its body intact', async t => {
+  const morning = { ...report, id: '10000000-0000-4000-8000-000000000004', slot: 'morning', title: '아침 보고' };
+  const lunch = { ...report, id: '10000000-0000-4000-8000-000000000005', slot: 'midday', title: '오후 1시 경영보고', content: '합성 점심 진행 기록\n\n오후 결정 사항' };
+  const response = [morning, lunch, report];
+  const loaded = await loadStrategyReportMonth(access(), month, () => allowed(response));
+  assert.deepEqual(loaded.reports.map(row => row.slot), ['evening', 'midday', 'morning']);
+  const ui = await mount(t, () => allowed(response));
+  await ui.press('내 전략보고');
+  assert.match(ui.content(), /· 점심/);
+  await ui.press(lunch.title);
+  assert.ok(ui.content().includes(lunch.content));
 });

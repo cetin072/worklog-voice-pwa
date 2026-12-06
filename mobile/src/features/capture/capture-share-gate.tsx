@@ -16,11 +16,12 @@ export function CaptureShareGate() {
   owner.current = session?.user.id || null;
   const processing = useRef(false);
   const queued = useRef(false);
+  const shareSequence = useRef(0);
   const resume = useRef<(() => void) | null>(null);
   useEffect(() => {
     if (Platform.OS !== 'android') return;
     let alive = true;
-    const open = (params: { hash?: string; error?: string }) => {
+    const open = (params: { hash?: string; error?: string; shareAttempt?: string }) => {
       // Keep Home mounted so a shared image cannot discard an unfinished voice/manual draft.
       if (path.current === '/capture') router.replace({ pathname: '/capture', params });
       else router.push({ pathname: '/capture', params });
@@ -42,7 +43,7 @@ export function CaptureShareGate() {
           const current = getSharedPayloads();
           if (current.length === 1 && current[0].value === payloads[0].value) clearSharedPayloads();
           else queued.current = true;
-          if (alive && account === owner.current) open({ hash: entry.hash });
+          if (alive && account === owner.current) open({ hash: entry.hash, shareAttempt: String(++shareSequence.current) });
           return;
         }
         if (captureImportState.galleryActive) return;

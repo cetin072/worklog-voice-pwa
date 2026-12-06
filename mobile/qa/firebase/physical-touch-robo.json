@@ -94,6 +94,23 @@
     "delayTime": 10000,
     "elementDescriptors": [
       {
+        "contentDescription": "기록 메뉴 열기"
+      }
+    ]
+  },
+  {
+    "eventType": "VIEW_CLICKED",
+    "elementDescriptors": [
+      {
+        "contentDescription": "기록 메뉴 열기"
+      }
+    ]
+  },
+  {
+    "eventType": "WAIT_FOR_ELEMENT",
+    "delayTime": 10000,
+    "elementDescriptors": [
+      {
         "contentDescription": "음성 기록 시작"
       }
     ]
@@ -139,7 +156,7 @@
     "delayTime": 10000,
     "elementDescriptors": [
       {
-        "contentDescription": "음성 기록 시작"
+        "contentDescription": "기록 메뉴 열기"
       }
     ]
   },
@@ -149,7 +166,7 @@
       "condition": "element_present",
       "elementDescriptors": [
         {
-          "contentDescription": "음성 기록 시작"
+          "contentDescription": "기록 메뉴 열기"
         }
       ]
     }
