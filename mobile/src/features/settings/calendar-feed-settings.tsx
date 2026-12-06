@@ -54,7 +54,7 @@ export function CalendarFeedSettings() {
       ]);
   }
   return <View style={styles.card}>
-    <Text style={styles.title}>캘린더 구독 (iCal)</Text>
+    <Text style={styles.title}>다른 캘린더에서 내 일정 보기</Text>
     <Text style={styles.hint}>이 주소를 아는 사람은 내 일정의 제목과 설명을 볼 수 있습니다. 주소는 발급할 때만 표시됩니다.</Text>
     <View style={styles.actions}>
       <Pressable accessibilityRole="button" disabled={busy} onPress={() => confirm(false)} style={styles.button}><Text style={styles.link}>발급·재발급</Text></Pressable>
