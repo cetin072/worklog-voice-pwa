@@ -338,7 +338,7 @@ test('explicit restart preserves edited fields, advances the request only once, 
 
 test('legacy QA counter receipts remain readable while new installations use distinct random request IDs',async()=>{
  const hash='e'.repeat(64),decision=captureScheduleInput('날짜 확인 후 방문',now);
- const row={hash,owner:'alice',requestId:`capture-${hash}-r3`,recordedAt:now,decision,saved:{pageId:'cancelled-old'},undone:true};
+ const row={hash,owner:'alice',requestId:`capture-${hash}-r3`,recordedAt:now,decision,saved:{pageId:'cancelled-old'},undone:true,uri:'file:///private/capture'};
  const storage=()=>{let value=JSON.stringify([row]);return{getItem:async()=>value,setItem:async(_k,v)=>{value=v;}};};
  const a=createCaptureInbox(storage(),()=> 'aaaaaaaa-aaaa-4aaa-8aaa-000000000001');
  const b=createCaptureInbox(storage(),()=> 'bbbbbbbb-bbbb-4bbb-8bbb-000000000001');

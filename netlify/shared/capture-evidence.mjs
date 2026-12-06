@@ -1,5 +1,6 @@
 import { countKoreanDateSignals, countKoreanTimeSignals } from './korean-date-core.mjs';
 import { keepCaptureNoticeLine } from './capture-notice.mjs';
+import { readChatPlaces } from './capture-chat-place.mjs';
 
 const sender = /^보낸\s*사람(?=\s|[:：]|$)/;
 const recipient = /^받는\s*사람(?=\s|[:：]|$)/;
@@ -49,6 +50,7 @@ export function selectCaptureEvidence(input) {
   if (text.some(line => PRIVATE_ID_ROW.test(line))) return [];
   const from = text.findIndex(line => sender.test(line));
   const mail = from > 0 && text.slice(from + 1, from + 8).some(line => recipient.test(line));
+  const chatPlaces = mail ? null : readChatPlaces(text);
   const booking = text.findIndex(line => /^(?:예약|방문|진료|수강|상담)(?:이|가)?\s*(?:확정|완료)/.test(line));
   const mailKeys = text.map((line, index) => mailField.test(line) ? index : -1).filter(index => index >= 0);
   const selected = lines.flatMap((line, index) => {
@@ -62,8 +64,8 @@ export function selectCaptureEvidence(input) {
         || keepCaptureNoticeLine(raw, text[index - 1] || '')
         || (booking >= 0 && index > booking && index <= booking + 4)
         || (index > 0 && /(?:일시|시간|날짜|주소|장소)\s*[:：]\s*$/.test(text[index - 1]));
-    if (!keep) return [];
-    const value = sanitize(raw);
+    if (!keep && !chatPlaces?.evidence.has(index)) return [];
+    const value = sanitize(chatPlaces?.evidence.get(index) ?? raw);
     return value ? [{ text: value, ...(Number.isFinite(line.x) && Number.isFinite(line.y) ? { x: line.x, y: line.y } : {}) }] : [];
   });
   // A partial payload may hide a conflicting time. Use on-device processing for oversized evidence.

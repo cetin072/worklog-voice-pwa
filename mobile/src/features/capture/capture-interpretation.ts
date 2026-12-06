@@ -1,5 +1,5 @@
 import { captureScheduleInput, type CaptureDecision } from '../../../../netlify/shared/capture-schedule-input.mjs';
-import { selectCaptureEvidence, type CaptureLine } from '../../../../netlify/shared/capture-evidence.mjs';
+import { selectCaptureEvidence, sortCaptureLines, type CaptureLine } from '../../../../netlify/shared/capture-evidence.mjs';
 import { getApiBaseUrl } from '@/src/platform/config';
 import { withRequestDeadline } from '@/src/platform/request-deadline';
 
@@ -33,5 +33,5 @@ export async function interpretCapture(lines: CaptureLine[], token: string): Pro
       if (isDecision(decision)) return decision;
     } catch { /* The installed rules still handle the capture while the service is unavailable. */ }
   }
-  return captureScheduleInput(lines.map(line => line.text).join('\n'));
+  return captureScheduleInput(sortCaptureLines(lines).map(line => line.text).join('\n'));
 }

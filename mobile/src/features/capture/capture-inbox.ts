@@ -6,7 +6,7 @@ export type CaptureSuggestion = CaptureDecision & { kind: 'schedule' | 'task' };
 export type CaptureEntry = {
   hash: string; uri?: string; owner: string | null; requestId: string; recordedAt: string;
   details?: CaptureDetails; restartDetails?: CaptureDetails; decision?: CaptureDecision; saved?: SavedWorklog; undone?: boolean; paused?: boolean; reminderWarning?: string; reviewContentApplied?: boolean;
-  suggestion?: CaptureSuggestion;
+  suggestion?: CaptureSuggestion; refreshReview?: boolean;
 };
 type Storage = { getItem(key: string): Promise<string | null>; setItem(key: string, value: string): Promise<void> };
 const RESTART_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -17,16 +17,23 @@ const restartRequestId = (hash: string, uuid: string) => `${requestPrefix(hash)}
 function lacksDate(entry: CaptureEntry) {
   return !entry.details?.dueDate && !entry.details?.dueTime && !entry.restartDetails?.dueDate && !entry.restartDetails?.dueTime;
 }
-function attachReviewImage(entry: CaptureEntry, uri?: string): CaptureEntry {
-  if (!uri || entry.uri || !lacksDate(entry)) return entry;
-  if (entry.saved ? entry.saved.scheduleCreated || entry.decision?.kind !== 'review' : entry.decision) return entry;
-  return { ...entry, uri, suggestion: undefined };
+export function isUndatedCaptureReview(entry: CaptureEntry) {
+  return entry.decision?.kind === 'review' && !entry.decision.date && !entry.decision.time && !entry.saved?.scheduleCreated && lacksDate(entry);
 }
 /** Single serialized owner, encrypted backing store. No image bytes or full OCR in ledger. */
-export function createCaptureInbox(storage: Storage, newRegistrationId?: () => string) {
+export function createCaptureInbox(storage: Storage, newRegistrationId?: () => string, imageExists: (uri: string) => boolean = () => true) {
   let tail: Promise<unknown> = Promise.resolve();
   const serial = <T,>(fn: () => Promise<T>): Promise<T> => { const next = tail.then(fn); tail = next.catch(() => undefined); return next; };
   const key = 'worklog.capture.inbox.v1';
+  function attachReviewImage(entry: CaptureEntry, uri?: string): CaptureEntry {
+    if (!uri) return entry;
+    const retained = entry.uri && imageExists(entry.uri) ? entry.uri : undefined;
+    if (entry.saved) {
+      if (!isUndatedCaptureReview(entry) || (entry.refreshReview && retained)) return entry;
+      return { ...entry, uri: retained || uri, refreshReview: !entry.undone, suggestion: undefined };
+    }
+    return !retained && ((!entry.decision && lacksDate(entry)) || isUndatedCaptureReview(entry)) ? { ...entry, uri } : entry;
+  }
   async function read(): Promise<CaptureEntry[]> {
     const raw = await storage.getItem(key);
     if (!raw) return [];
@@ -73,10 +80,12 @@ export function createCaptureInbox(storage: Storage, newRegistrationId?: () => s
       // Double taps and stale screens resume the current attempt, never start two.
       if (old.requestId !== expectedRequestId) return old;
       if (!old.undone || !old.saved || !old.decision) throw new Error('CAPTURE_NOT_CANCELLED');
+      const reread = isUndatedCaptureReview(old);
+      if (reread && (!old.uri || !imageExists(old.uri))) throw new Error('CAPTURE_IMAGE_MISSING');
       const nonce = newRegistrationId?.();
       if (!nonce || !RESTART_UUID.test(nonce)) throw new Error('CAPTURE_REGISTRATION_ID_UNAVAILABLE');
       const attempt = { hash, owner, uri: old.uri, requestId: restartRequestId(hash, nonce), recordedAt: new Date().toISOString() };
-      if (old.uri && old.decision.kind === 'review' && lacksDate(old)) {
+      if (reread) {
         rows[index] = attempt; await storage.setItem(key, JSON.stringify(rows)); return attempt;
       }
       const restartDetails = old.details || { title: old.decision.title, dueDate: old.decision.date, dueTime: old.decision.time };
