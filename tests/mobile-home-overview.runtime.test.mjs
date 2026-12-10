@@ -134,3 +134,22 @@ test('confirming a Home review removes that instance only after a successful wri
   assert.equal(calls.length, 2);
   assert.deepEqual(briefing.resurface, [rescheduled]);
 });
+
+
+test('loading or failed first briefing shows unknown counts without rendering fake empty work', async () => {
+  const { homeHarness, nodes, words } = await import('./helpers/mobile-home-harness.mjs');
+  const structure = { today: [], overdue: [], upcoming: [], undated: [] };
+  let retries = 0;
+  const app = homeHarness({ briefing: null, structure, refreshBriefing() { retries++; } });
+  let tree = app.render();
+  assert.match(words(tree), /그동안 바로 기록할 수 있어요/);
+  assert.doesNotMatch(words(tree), /오늘 마감할 업무가 없습니다/);
+  assert.equal(nodes(tree).filter(n => n.props?.disabled && n.props?.accessibilityLabel?.endsWith('건수 확인 중')).length, 3);
+  assert.equal(nodes(tree).some(n => n.type === 'HomeCalendar'), false);
+  app.context.briefingState = 'error';
+  app.context.briefingError = '네트워크 오류';
+  tree = app.render();
+  assert.match(words(tree), /네트워크 오류/);
+  nodes(tree).find(n => n.props?.title === '다시 시도').props.onPress();
+  assert.equal(retries, 1);
+});

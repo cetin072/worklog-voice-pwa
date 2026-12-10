@@ -51,6 +51,8 @@ export function homeHarness(context) {
   client: null, androidTouchSmoke: false, busy: false, WorkFolders: props => node('WorkFolders', props), config: null, quickVoiceNavigation: {current:false}, warnPendingVoice() {}, setPersonalCalendarOpen() {},
   ...context,
  };
+ base.todayKey = base.briefing?.today || '2026-12-10';
+ base.briefingState = base.briefing ? 'ready' : base.briefingError ? 'error' : 'loading';
  base.allSchedules = [...(base.briefing?.schedules?.today || []), ...(base.briefing?.schedules?.upcoming || [])];
  base.setHomeScheduleCount = () => {};
  base.setTaskFilter = key => { base.activeFilter = key; };

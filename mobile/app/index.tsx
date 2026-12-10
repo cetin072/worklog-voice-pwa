@@ -364,7 +364,7 @@ function HomeHeader({ onOpenRecordSearch, onOpenSettings, palette, showWorkspace
   const styles = useThemeStyles(themedStyles);
   return <View style={styles.header}>
     <View style={styles.headerBrand}>
-      <Image accessible={false} source={require('../assets/icons/worklog-launcher-1024.png')} style={styles.headerMark} />
+      <Image accessible={false} resizeMethod="resize" source={require('../assets/icons/worklog-launcher-1024.png')} style={styles.headerMark} />
       <View style={styles.headerCopy}>
         {showWorkspace ? <Text style={[styles.headerSubtitle, { color: palette.muted }]}>나의 개인 업무공간</Text> : null}
         <Text accessibilityRole="header" style={[styles.headerTitle, { color: palette.text }]}>업무수첩</Text>
@@ -1404,6 +1404,11 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
     setEditStatusTone('neutral');
   }
 
+  const todayKey = seoulTodayKey();
+  // Draft typing, recorder updates and transient notices do not change the server task projection.
+  const repeatProjection = useMemo(() => recurringHomeProjection(homeOverview(briefing).structure, recurring.works, todayKey), [briefing, recurring.works, todayKey]);
+  const reviewTasks = useMemo(() => undatedReviews(briefing), [briefing]);
+
   if (phase === 'loading') return <StartupScreen stage="account" onRetry={reload} />;
   if (phase === 'error') return <View style={[styles.center, { paddingTop: 24 + insets.top, paddingBottom: 24 + insets.bottom }]}><Text style={styles.title}>연결을 확인해주세요</Text><Text style={styles.errorText}>{error}</Text><Button title="다시 시도" onPress={reload} /></View>;
 
@@ -1433,20 +1438,19 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
       {message || authError ? <Text style={authError || messageTone === 'error' ? styles.errorText : messageTone === 'success' ? styles.successText : styles.infoText}>{authError || message}</Text> : null}
     </View></ScrollView></KeyboardAvoidingView></View>;
 
-  if (initialBriefingState(Boolean(briefing), briefingError) !== 'ready') return <StartupScreen error={briefingError} onRetry={() => { setBriefingError(''); reload(); }} onSignOut={() => void run(signOut)} />;
+  // The verified account unlocks the shell and the recording/input controls.
+  // A delayed briefing only gates its own data, not the rest of the app.
+  const briefingState = initialBriefingState(Boolean(briefing), briefingError);
 
   const briefingInfo = briefing ? briefingMetadata(briefing, briefingNow) : null;
   const journalTarget = journal?.targetDate || journalDate;
   const journalToday = journal?.today || seoulTodayKey();
   const journalIsFuture = journalTarget > journalToday;
-  const overview = homeOverview(briefing!);
-  const repeatProjection = recurringHomeProjection(overview.structure,recurring.works,seoulTodayKey());
   const structure = repeatProjection.structure;
   const repeatRow = (task: BriefingTask) => task.pageId ? repeatProjection.occurrences.get(task.pageId) : undefined;
   const openRepeat = (task: BriefingTask) => { const row=repeatRow(task); if(row)setRepeatDetail({workId:row.workRecordId,row}); };
   async function completeRepeat(task: BriefingTask) { const row=repeatRow(task); if(row&&await recurring.mutate(row.workRecordId,{op:'complete',key:row.key,originalDate:row.originalDate})) setRepeatUndo(row); }
 
-  const reviewTasks = undatedReviews(briefing!);
   const activeFilter = taskFilter && taskFilter !== 'undated' ? taskFilter : 'today';
   const allSchedules = [...(briefing?.schedules?.today || []), ...(briefing?.schedules?.upcoming || [])];
   // Match feedback by the saved record, not by whichever notice happens to be
@@ -1538,16 +1542,19 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
         </View> : null}
       </View> : null}
 
-      <HomeOverviewPanel date={formatJournalDate(briefing?.today || seoulTodayKey()).replace(/^\d{4}년\s*/, '')}
-        tasks={structure.today.length} schedules={config?.dataSchema === 'worklog' ? homeScheduleCount : (briefing?.schedules?.today?.length || 0)}
-        overdue={structure.overdue.length} palette={homeColors} showTasks={() => focusHomeTasks('today')}
+      <HomeOverviewPanel date={formatJournalDate(briefing?.today || todayKey).replace(/^\d{4}년\s*/, '')}
+        tasks={briefing ? structure.today.length : null} schedules={briefing ? (config?.dataSchema === 'worklog' ? homeScheduleCount : (briefing.schedules?.today?.length ?? 0)) : null}
+        overdue={briefing ? structure.overdue.length : null} palette={homeColors} showTasks={() => focusHomeTasks('today')}
         showOverdue={() => focusHomeTasks('overdue')} showSchedules={focusTodayAgenda} />
       {briefingInfo?.warnings.length ? <View accessibilityLiveRegion="polite">
         {briefingInfo.warnings.map(warning => <Text key={warning} style={[styles.helpText, { color: homeColors.muted }]}>{warning}</Text>)}
       </View> : null}
+      {briefingState === 'loading' ? <View style={styles.card}>
+        <Text accessibilityLiveRegion="polite" style={[styles.helpText, { color: homeColors.muted }]}>오늘의 업무와 일정을 불러오는 중입니다. 그동안 바로 기록할 수 있어요.</Text>
+      </View> : null}
       {briefingError ? <View style={styles.errorPanel}><Text style={styles.errorText}>{briefingError}</Text><Button title="다시 시도" onPress={() => void refreshBriefing()} /></View> : null}
 
-      <View onLayout={event => { agendaTop.current = event.nativeEvent.layout.y; }}>
+      {briefing ? <View onLayout={event => { agendaTop.current = event.nativeEvent.layout.y; }}>
         <HomeCalendar palette={homeColors} todayRevision={calendarTodayRevision}
           onAgendaLayout={y => { agendaOffset.current = y; }} repeatingWorks={recurring.works}
           repeatingLoading={config?.dataSchema === 'worklog' && !recurring.loaded}
@@ -1565,7 +1572,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
             {schedule.scheduleId === notificationScheduleId ? <Text style={[styles.helpText, { color: homeColors.muted }]}>{scheduleFocusReason === 'created' ? '방금 생성된 일정' : '알림에서 연 일정'}</Text> : null}
             <ScheduleRows palette={homeColors} key={`${briefingNow}:${Boolean(reminderTarget)}`} schedules={[schedule]} empty="일정을 확인해주세요." onReminder={item => setReminderTarget({ scheduleId: item.scheduleId, title: item.title || '일정' })} />
           </View>} />
-      </View>
+      </View> : null}
 
       {briefing ? briefingBuckets.filter(bucket => bucket.key !== 'undated' && bucket.key === activeFilter).map((bucket) => {
         const tasks = structure[bucket.key] || [];
