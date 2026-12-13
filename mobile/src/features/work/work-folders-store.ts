@@ -5,6 +5,7 @@ export type WorkFolder = { id: string; name: string; parent_id: string | null; v
 export type FolderRecord = {
   id: string; title: string; content: string; original_text: string; status: string;
   action_kind: string | null; due_at: string | null; completed_at: string | null;
+  has_linked_schedule?: boolean;
   briefing_state?: string; acknowledged_at?: string | null;
   folder_id: string | null; selected_on: string | null; organization_version: number;
   next_attention_at: string | null;
@@ -15,9 +16,15 @@ export const PAGE_SIZE = 50;
 export type WorkScope = 'all' | string | null;
 export type WorkOverview = { folders: WorkFolder[]; records: FolderRecord[]; all_tasks: number; unclassified_tasks: number; total_count: number };
 export async function loadWorkOverview(client: PlatformSupabaseClient, scope: WorkScope, section: WorkSection, offset = 0): Promise<WorkOverview> {
-  const { data, error } = await withRequestDeadline(async signal => await client.rpc('get_my_work_overview', {
-    p_all: scope === 'all', p_folder: scope === 'all' ? null : scope, p_section: section, p_offset: offset,
-  }).abortSignal(signal));
+  const args = { p_all: scope === 'all', p_folder: scope === 'all' ? null : scope, p_section: section, p_offset: offset };
+  const { data, error } = await withRequestDeadline(async signal => {
+    const result = await client.rpc('get_my_work_overview_v2', args).abortSignal(signal);
+    const error = result.error;
+    if (error?.code === 'PGRST202' || (error?.code === '42883' && error.message.includes('get_my_work_overview_v2'))) {
+      return await client.rpc('get_my_work_overview', args).abortSignal(signal);
+    }
+    return result;
+  });
   check(error);
   if (!data || !Array.isArray(data.folders) || !Array.isArray(data.records) || !Number.isFinite(data.total_count)) throw new Error('업무 응답을 확인하지 못했습니다.');
   return data;
