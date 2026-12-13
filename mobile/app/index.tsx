@@ -16,6 +16,7 @@ import { repeatOverviewRows, repeatSummary } from '@/src/features/recurring/recu
 import { seoulDate } from '@/src/features/home/home-calendar-model';
 import { LineIcon } from '@/src/ui/line-icon';
 import { HomeOverviewPanel } from '@/src/features/home/home-overview-panel';
+import { PersonalBriefingPanel } from '@/src/features/home/personal-briefing-panel';
 import { recordRowStyles as recordRowThemes } from '@/src/ui/record-row-styles';
 import { findWorklogReminderLinks } from '@/src/features/schedule/worklog-reminder-adapter';
 import { RepeatFromRecord } from '@/src/features/recurring/repeat-from-record';
@@ -477,6 +478,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
   const agendaTop = useRef(0);
   const agendaOffset = useRef(0);
   const taskTop = useRef(0);
+  const homeJump = useRef<'agenda' | 'tasks' | null>(null);
   const [calendarTodayRevision, setCalendarTodayRevision] = useState(0);
   const [meetingReturn, setMeetingReturn] = useState<'home' | 'settings'>('settings');
   const taejangAccess = useTaejangDailyReportAccess(
@@ -503,6 +505,10 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
   function setScreen(next: AppScreen) {
     if (next === 'taejang' && !canOpenTaejang) return;
     if (next !== screen && quickVoiceNavigation.current) { warnPendingVoice(); return; }
+    if (screen === 'home' && next !== 'home') {
+      setNotificationScheduleId(null);
+      homeJump.current = null;
+    }
     setCaptureExpanded(false);
     applyScreen(next);
   }
@@ -1460,11 +1466,13 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
 
   const showQuickVoice = screen === 'home' || screen === 'work';
   function focusHomeTasks(bucket: 'today' | 'overdue') {
+    homeJump.current = 'tasks';
     setTaskFilter(bucket);
     if (bucket === 'overdue') setTaskFiltersExpanded(true);
     scrollRef.current?.scrollTo({ y: taskTop.current, animated: true });
   }
   function focusTodayAgenda() {
+    homeJump.current = 'agenda';
     setCalendarTodayRevision(value => value + 1);
     scrollRef.current?.scrollTo({ y: agendaTop.current + agendaOffset.current, animated: true });
   }
@@ -1500,7 +1508,7 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
   }
 
 
-  return <HomeReminderStatus client={client} briefing={briefing} scope={session.user.id} refreshKey={`${screen}:${briefingNow}:${Boolean(reminderTarget)}`}><View style={[styles.page, { paddingTop: insets.top }]}><KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}><View style={styles.authenticatedShell}><View style={styles.contentPane}><ScrollView ref={scrollRef} style={styles.contentScroll} onTouchStart={captureExpanded ? () => setCaptureExpanded(false) : undefined} contentContainerStyle={[styles.scroll, { paddingBottom: showQuickVoice ? 88 : 16 }]}
+  return <HomeReminderStatus client={client} briefing={briefing} scope={session.user.id} refreshKey={`${screen}:${briefingNow}:${Boolean(reminderTarget)}`}><View style={[styles.page, { paddingTop: insets.top }]}><KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}><View style={styles.authenticatedShell}><View style={styles.contentPane}><ScrollView ref={scrollRef} style={styles.contentScroll} onTouchStart={() => { homeJump.current = null; if (captureExpanded) setCaptureExpanded(false); }} contentContainerStyle={[styles.scroll, { paddingBottom: showQuickVoice ? 88 : 16 }]}
     refreshControl={screen === 'home' ? <RefreshControl refreshing={briefingBusy} onRefresh={() => void refreshBriefing()} tintColor={homeColors.accent} colors={[homeColors.accent]} /> : undefined}
     keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled">
     <HomeHeader palette={homeColors} showWorkspace={screen === 'home'} onOpenRecordSearch={() => { setSearchReturn(screen === 'work' ? 'work' : 'home'); setScreen('recordSearch'); }}
@@ -1554,7 +1562,16 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
       </View> : null}
       {briefingError ? <View style={styles.errorPanel}><Text style={styles.errorText}>{briefingError}</Text><Button title="다시 시도" onPress={() => void refreshBriefing()} /></View> : null}
 
-      {briefing ? <View onLayout={event => { agendaTop.current = event.nativeEvent.layout.y; }}>
+      {briefing && client && config?.dataSchema === 'worklog' && !androidTouchSmoke ? <PersonalBriefingPanel
+        key={`${session.user.id}:${notificationScheduleId || 'home'}`} startCollapsed={Boolean(notificationScheduleId)}
+        client={client} ownerId={session.user.id} briefing={briefing} structure={structure} now={briefingNow}
+        palette={homeColors} formatSchedule={formatSchedule}
+        onSchedule={item => openPersonalCalendar(item.startsAt ? seoulDate(item.startsAt) : item.dateKey)}
+        onTask={task => repeatRow(task) ? openRepeat(task) : void openTaskEditor(task)} /> : null}
+      {briefing ? <View onLayout={event => {
+        agendaTop.current = event.nativeEvent.layout.y;
+        if (homeJump.current === 'agenda') scrollRef.current?.scrollTo({ y: agendaTop.current + agendaOffset.current, animated: false });
+      }}>
         <HomeCalendar palette={homeColors} todayRevision={calendarTodayRevision}
           onAgendaLayout={y => { agendaOffset.current = y; }} repeatingWorks={recurring.works}
           repeatingLoading={config?.dataSchema === 'worklog' && !recurring.loaded}
@@ -1579,7 +1596,10 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
         const expanded = expandedBuckets[bucket.key] === true;
         const visibleTasks = expanded ? tasks : tasks.slice(0, 3);
         const extra = Math.max(0, tasks.length - 3);
-        return <View key={bucket.key} onLayout={event => { taskTop.current = event.nativeEvent.layout.y; }} style={styles.homeTaskSection}>
+        return <View key={bucket.key} onLayout={event => {
+          taskTop.current = event.nativeEvent.layout.y;
+          if (homeJump.current === 'tasks') scrollRef.current?.scrollTo({ y: taskTop.current, animated: false });
+        }} style={styles.homeTaskSection}>
           <View style={styles.briefingSectionHead}><Text accessibilityRole="header" style={[styles.homeSectionTitle, { color: homeColors.text }]}>{bucket.key === 'today' ? '오늘 마감' : bucket.label}</Text><Pressable accessibilityRole="button" accessibilityState={{ expanded: taskFiltersExpanded }} style={styles.homeRefresh} onPress={() => setTaskFiltersExpanded(value => !value)}><Text style={[styles.linkText, { color: homeColors.accent }]}>{taskFiltersExpanded ? '필터 닫기' : '다른 기한'}</Text></Pressable></View>
           {taskFiltersExpanded ? <View style={styles.homeFilters}>{briefingBuckets.filter(bucket => bucket.key !== 'undated').map(bucket => <Pressable key={bucket.key} accessibilityRole="button" accessibilityState={{ selected: activeFilter === bucket.key }} style={[styles.homeFilter, { borderColor: homeColors.line, backgroundColor: homeColors.surface }, activeFilter === bucket.key && [styles.homeFilterActive, { borderColor: homeColors.accent, backgroundColor: homeColors.selected }]]} onPress={() => setTaskFilter(bucket.key)}><Text style={{ color: homeColors.text }}>{bucket.label} {structure[bucket.key].length}</Text></Pressable>)}</View> : null}
           {tasks.length ? <View style={[styles.homeTaskList, { backgroundColor: homeColors.surface }]}>

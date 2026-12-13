@@ -31,6 +31,7 @@ test('settings opens meeting tools and the active recording returns from Home', 
     let next, back, warnings = 0;
     const scope = {
       screen: origin, setCaptureExpanded:()=>{}, quickVoiceNavigation: { current: false },
+      homeJump: { current: null }, setNotificationScheduleId() {},
       warnPendingVoice: () => warnings++, applyScreen: value => { next = value; },
       setMeetingReturn: value => { back = value; },
     };
