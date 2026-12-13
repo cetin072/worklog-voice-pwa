@@ -72,7 +72,7 @@ export function synchronizeUpdatedScheduleReminder(schedule: ConfirmedSchedule |
   return coordinator.synchronize(schedule, isCurrent);
 }
 
-const reconcileSnapshot = createReminderSnapshotReconciler({
+export const reconcileSnapshot = createReminderSnapshotReconciler({
   read: readOwnedReminderSnapshots,
   trackedIds: listTrackedReminderScheduleIds,
   synchronize: coordinator.synchronize,

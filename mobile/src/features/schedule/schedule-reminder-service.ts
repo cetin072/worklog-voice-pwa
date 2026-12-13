@@ -329,6 +329,11 @@ export function createScheduleReminderService(deps: { storage: Storage; driver: 
     await clearForAccountExit(scope);
   }
   return Object.freeze({
+    // A headless run must not initialize, migrate or take ownership of device state.
+    matchesReminderAccount: (scope: string) => serial(async () => {
+      const raw = await deps.storage.getItem(REMINDER_STATE_KEY);
+      return raw !== null && parseState(raw).accountScope === scope;
+    }),
     clearForAccountExit: () => serial(() => clearForAccountExit()),
     clearUnverifiedAccount: (scope: string) => serial(() => clearForAccountExit(scope)),
     prepareAccount: (scope: string | null) => serial(() => prepareAccount(scope)),
@@ -366,7 +371,8 @@ export function createScheduleReminderService(deps: { storage: Storage; driver: 
         }
       }
     })),
-    scheduleReminder: (input: ReminderInput, isCurrent: ReminderSyncGuard = () => true) => serial(() => guarded(isCurrent, () => schedule(input, true))),
+    scheduleReminder: (input: ReminderInput, isCurrent: ReminderSyncGuard = () => true, requestPermission = true) =>
+      serial(() => guarded(isCurrent, () => schedule(input, requestPermission))),
     hasPendingScheduleReminder: (sid: string) => serial(async () => {
       const state = await read();
       return Object.values(state.intents).some(intent => intent.scheduleId === sid) || Boolean(state.legacyCleanup[sid]?.length);

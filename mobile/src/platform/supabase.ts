@@ -45,3 +45,13 @@ export function createPlatformSupabaseClient(config: PublicPlatformConfig) {
 }
 
 export type PlatformSupabaseClient = ReturnType<typeof createPlatformSupabaseClient>;
+
+// Foreground and headless JS can overlap. Only one client may refresh a stored session.
+let shared: { config: PublicPlatformConfig; client: PlatformSupabaseClient } | undefined;
+export function getPlatformSupabaseClient(config: PublicPlatformConfig) {
+  if (!shared || shared.config.supabaseUrl !== config.supabaseUrl ||
+      shared.config.publishableKey !== config.publishableKey || shared.config.dataSchema !== config.dataSchema) {
+    shared = { config, client: createPlatformSupabaseClient(config) };
+  }
+  return shared.client;
+}

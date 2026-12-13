@@ -1,8 +1,17 @@
 import assert from 'node:assert/strict';import test from 'node:test';import{register}from'node:module';
 const storageMock='data:text/javascript,'+encodeURIComponent(`export const reads=[];export const removed=[];export const secureSessionStorage={getItem:async key=>{reads.push(key);return null},setItem:async()=>{},removeItem:async key=>{removed.push(key)}};`);
 register('./helpers/mobile-ts-loader.mjs',import.meta.url,{data:{mocks:{'./secure-storage':storageMock,'react-native-url-polyfill/auto':'data:text/javascript,export {}'}}});
-const{createPlatformSupabaseClient}=await import('../mobile/src/platform/supabase.ts');
+const{createPlatformSupabaseClient,getPlatformSupabaseClient}=await import('../mobile/src/platform/supabase.ts');
 const store=await import(storageMock);
+test('headless Android and the mounted provider share one SecureStore-backed client for the same project', async () => {
+ const config={configured:true,supabaseUrl:'https://sharedproject.supabase.co',publishableKey:'sb_publishable_fixture',dataCorePrimaryEnabled:true,dataSchema:'worklog'};
+ const client=getPlatformSupabaseClient(config);
+ try {
+  assert.equal(getPlatformSupabaseClient({...config}),client);
+  await client.auth.initialize();
+  assert.ok(store.reads.some(k=>k.startsWith('sb-sharedproject-auth-token')));
+ } finally {await client.auth.stopAutoRefresh();}
+});
 test('actual mobile SDK scopes table/RPC to worklog and reads only the new project session key',async()=>{
  const saved=globalThis.fetch,calls=[];
  globalThis.fetch=async(u,o)=>{calls.push({u:String(u),headers:new Headers(o?.headers)});return Response.json([]);};

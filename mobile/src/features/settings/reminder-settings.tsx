@@ -97,6 +97,7 @@ export function ReminderSettings() {
         {permission === 'allowed' ? '✓ 권한 허용됨' : permission === 'checking' ? '확인 중' : permission === 'error' ? '확인 필요' : '권한 필요'}
       </Text>
       <Text style={styles.detail}>{permissionDetail}</Text>
+      {Platform.OS === 'android' ? <Text style={styles.detail}>기기 절전이나 네트워크 상태에 따라 새 일정 알림 동기화가 늦어질 수 있습니다. 앱을 강제 종료했다면 다시 열어 일정을 확인해주세요.</Text> : null}
       {permission !== 'allowed'
         ? <Pressable accessibilityRole="button" disabled={busy} style={styles.action} onPress={() => void requestPermission()}>
           <Text style={styles.actionText}>알림 권한 확인</Text>

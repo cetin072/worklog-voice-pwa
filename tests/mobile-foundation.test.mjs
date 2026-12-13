@@ -8,7 +8,11 @@ async function text(path) {
 
 test('mobile foundation pins Expo 57 and Expo Router entry', async () => {
   const pkg = JSON.parse(await text('mobile/package.json'));
-  assert.equal(pkg.main, 'expo-router/entry');
+  assert.equal(pkg.main, 'index.js');
+  const entry = await text('mobile/index.js');
+  assert.match(entry, /import '\.\/src\/features\/schedule\/background-reminder-task';\s*import 'expo-router\/entry';\s*$/);
+  assert.match(pkg.dependencies['expo-background-task'], /^57\./);
+  assert.match(pkg.dependencies['expo-task-manager'], /^57\./);
   assert.match(pkg.dependencies.expo, /^57\./);
   assert.match(pkg.dependencies['expo-router'], /^57\./);
   assert.equal(pkg.dependencies['react-native'], '0.86.3');
