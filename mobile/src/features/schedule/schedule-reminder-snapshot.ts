@@ -72,9 +72,12 @@ export function createReminderSnapshotReconciler(deps: {
   now?(): number;
 }) {
   const revisions = new Map<string, number>();
-  return async (client: PlatformSupabaseClient, visibleIds: readonly string[], isCurrent: ReminderSyncGuard) => {
+  return async (client: PlatformSupabaseClient, visibleIds: readonly string[], isCurrent: ReminderSyncGuard,
+    background?: { ownerId: string; synchronize: typeof deps.synchronize }) => {
     const snapshot = await deps.read(client, [...await deps.trackedIds(), ...visibleIds], isCurrent);
     assertReminderSyncCurrent(isCurrent);
+    if (background && snapshot.userId !== background.ownerId) throw new Error('REMINDER_OWNER_CHANGED');
+    const synchronize = background?.synchronize ?? deps.synchronize;
     for (const row of snapshot.rows) {
       if (Date.parse(row.updatedAt) < (revisions.get(`${snapshot.userId}:${row.id}`) ?? -Infinity)) throw new Error('STALE_REMINDER_REVISION');
     }
@@ -84,7 +87,7 @@ export function createReminderSnapshotReconciler(deps: {
       revisions.set(`${snapshot.userId}:${row.id}`, Date.parse(row.updatedAt));
       // Explicit canonical past/all-day/non-active state, never missing-list inference.
       const schedule = Date.parse(row.startsAt!) <= (deps.now || Date.now)() ? { ...row, status: 'completed' } : row;
-      try { await deps.synchronize(schedule, isCurrent); } catch (error) { errors.push(error); }
+      try { await synchronize(schedule, isCurrent); } catch (error) { errors.push(error); }
     }
     if (errors.length) throw new AggregateError(errors, 'REMINDER_SNAPSHOT_APPLY_PENDING');
     return { verified: snapshot.rows.length, unresolved: snapshot.unresolvedIds.length };

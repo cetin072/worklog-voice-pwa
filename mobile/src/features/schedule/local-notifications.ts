@@ -5,6 +5,7 @@ import * as Notifications from 'expo-notifications';
 import * as Crypto from 'expo-crypto';
 
 import { secureSessionStorage } from '@/src/platform/secure-storage';
+import { assertReminderSyncCurrent, type ReminderSyncGuard } from './schedule-reminder-snapshot';
 import { createScheduleReminderService, REMINDER_OWNER, type ScheduleReminder } from './schedule-reminder-service';
 export { reminderTriggerAt, type ReminderOffsetMinutes, type ScheduleReminder } from './schedule-reminder-service';
 
@@ -58,13 +59,26 @@ export async function openExactAlarmPermissionSettings() {
   }
 }
 
-export async function requestScheduleNotificationPermission() {
+async function configureScheduleChannel() {
   if (Platform.OS === 'android') {
-    await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
+    return Notifications.setNotificationChannelAsync(CHANNEL_ID, {
       name: '일정 알림', importance: Notifications.AndroidImportance.HIGH,
       sound: 'default', vibrationPattern: [0, 180, 120, 180],
     });
   }
+}
+
+export async function prepareBackgroundScheduleChannel(current: ReminderSyncGuard) {
+  if (!(await Notifications.getPermissionsAsync()).granted) throw new Error('REMINDER_PERMISSION_REQUIRED');
+  if (Platform.OS !== 'android' || Number(Platform.Version) < 26) return;
+  let channel = await Notifications.getNotificationChannelAsync(CHANNEL_ID);
+  assertReminderSyncCurrent(current);
+  if (!channel) channel = await configureScheduleChannel() ?? null;
+  if (!channel || channel.importance === Notifications.AndroidImportance.NONE) throw new Error('REMINDER_CHANNEL_UNAVAILABLE');
+}
+
+export async function requestScheduleNotificationPermission() {
+  await configureScheduleChannel();
   const current = await Notifications.getPermissionsAsync();
   return current.granted ? current : Notifications.requestPermissionsAsync();
 }
@@ -92,7 +106,7 @@ const service = createScheduleReminderService({
     permission: async (request) => (await (request ? requestScheduleNotificationPermission() : Notifications.getPermissionsAsync())).granted,
   },
 });
-export const { clearUnverifiedAccount, legacyOffsetCandidates, restoreLegacyOffsets, prepareAccount, confirmAccount, clearForAccountExit, scheduleReminder, hasPendingScheduleReminder, listScheduleReminders, listTrackedReminderScheduleIds, getScheduleReminderStatus, cancelScheduleReminder,
+export const { matchesReminderAccount, clearUnverifiedAccount, legacyOffsetCandidates, restoreLegacyOffsets, prepareAccount, confirmAccount, clearForAccountExit, scheduleReminder, hasPendingScheduleReminder, listScheduleReminders, listTrackedReminderScheduleIds, getScheduleReminderStatus, cancelScheduleReminder,
   cancelAllScheduleReminders, synchronizeScheduleReminders, reconcileScheduleReminders } = service;
 
 /** Read-only native evidence for the home screen. No permission prompt or registration. */

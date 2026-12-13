@@ -8,6 +8,7 @@ import * as Linking from 'expo-linking';
 import { AppState, Platform } from 'react-native';
 import { clearUnverifiedAccount, prepareAccount, confirmAccount, clearForAccountExit } from '@/src/features/schedule/local-notifications';
 import { reminderSessionEpoch, reminderSyncEpoch } from '@/src/features/schedule/schedule-reminder-snapshot';
+import { reconcileBackgroundRegistration, selectBackgroundReminders, suspendBackgroundReminders } from '@/src/features/schedule/background-reminder-task';
 import { createContext, type PropsWithChildren, useContext, useEffect, useMemo, useState } from 'react';
 
 import { loadRememberedLoginEmail, saveRememberedLoginEmail } from '@/src/platform/auth-preferences';
@@ -20,7 +21,7 @@ import {
   MOBILE_AUTH_CALLBACK_URL,
 } from '@/src/platform/google-auth';
 import {
-  createPlatformSupabaseClient,
+  getPlatformSupabaseClient,
   type PlatformSupabaseClient,
 } from '@/src/platform/supabase';
 
@@ -115,6 +116,7 @@ function authErrorMessage(error: unknown) {
  */
 async function clearDeviceRemindersForAccountExit() {
   if (Platform.OS === 'web') return;
+  suspendBackgroundReminders();
   reminderSessionEpoch.invalidate();
   reminderSyncEpoch.invalidate();
   try {
@@ -143,6 +145,7 @@ export function PlatformProvider({ children }: PropsWithChildren) {
     let linkingSubscription: { remove: () => void } | null = null;
 
     selectMeetingOwner(null);
+    suspendBackgroundReminders();
     setPhase('loading');
     setError('');
 
@@ -164,7 +167,7 @@ export function PlatformProvider({ children }: PropsWithChildren) {
           ANDROID_TOUCH_SMOKE_MODE ? Promise.resolve(ANDROID_TOUCH_SMOKE_CONFIG) : measureStartup('config', () => loadPublicPlatformConfig()),
           Linking.getInitialURL(),
         ]);
-        const nextClient = ANDROID_TOUCH_SMOKE_MODE ? createAndroidTouchSmokeClient() : createPlatformSupabaseClient(nextConfig);
+        const nextClient = ANDROID_TOUCH_SMOKE_MODE ? createAndroidTouchSmokeClient() : getPlatformSupabaseClient(nextConfig);
         activeClient = nextClient;
 
         if (initialUrl && isGoogleAuthCallbackUrl(initialUrl)) {
@@ -196,13 +199,19 @@ export function PlatformProvider({ children }: PropsWithChildren) {
           owner: selectMeetingOwner,
           publish: (value, pending) => {
             if (!alive) return;
+            if (pending) suspendBackgroundReminders();
+            else selectBackgroundReminders(nextConfig, value?.user.id);
             // A temporarily hidden app session is not an explicit disconnect.
             if (pending) suspendCalendarConnection();
             else selectCalendarOwner(value?.user.id || null);
             setSession(value);
             if (value) setAuthError('');
           },
-          failed: () => { if (alive) setAuthError('계정 확인 또는 이전 기기 알림 정리가 남았습니다. 새로고침으로 다시 확인해주세요.'); },
+          failed: () => {
+            if (!alive) return;
+            selectBackgroundReminders(nextConfig);
+            setAuthError('계정 확인 또는 이전 기기 알림 정리가 남았습니다. 새로고침으로 다시 확인해주세요.');
+          },
         });
         const { data: authData } = nextClient.auth.onAuthStateChange((_event, nextSession) => {
           if (!alive || _event === 'INITIAL_SESSION') return;
@@ -238,8 +247,10 @@ export function PlatformProvider({ children }: PropsWithChildren) {
 
         if (AppState.currentState === 'active') nextClient.auth.startAutoRefresh();
         appStateSubscription = AppState.addEventListener('change', (state) => {
-          if (state === 'active') nextClient.auth.startAutoRefresh();
-          else nextClient.auth.stopAutoRefresh();
+          if (state === 'active') {
+            nextClient.auth.startAutoRefresh();
+            reconcileBackgroundRegistration();
+          } else nextClient.auth.stopAutoRefresh();
         });
       } catch (nextError) {
         if (!alive) return;
@@ -250,6 +261,7 @@ export function PlatformProvider({ children }: PropsWithChildren) {
 
     return () => {
       alive = false;
+      suspendBackgroundReminders();
       localGate?.dispose();
       authSubscription?.unsubscribe();
       appStateSubscription?.remove();
