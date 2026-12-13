@@ -39,9 +39,28 @@ test('overview adapter distinguishes all and unclassified and keeps server count
  const calls=[];const client={rpc:(name,args)=>({abortSignal:async()=>{calls.push({name,args});return{data:view([record],{total_count:71,all_tasks:71}),error:null};}})};
  assert.equal((await store.loadWorkOverview(client,'all','tasks')).all_tasks,71);
  await store.loadWorkOverview(client,null,'notes',50);
- assert.deepEqual(calls,[{name:'get_my_work_overview',args:{p_all:true,p_folder:null,p_section:'tasks',p_offset:0}},{name:'get_my_work_overview',args:{p_all:false,p_folder:null,p_section:'notes',p_offset:50}}]);
+ assert.deepEqual(calls,[{name:'get_my_work_overview_v2',args:{p_all:true,p_folder:null,p_section:'tasks',p_offset:0}},{name:'get_my_work_overview_v2',args:{p_all:false,p_folder:null,p_section:'notes',p_offset:50}}]);
  await assert.rejects(store.loadWorkOverview({rpc:()=>({abortSignal:async()=>({error:{code:'PGRST202'}})})},'all','tasks'),/서버 준비 중/);
  await assert.rejects(store.loadWorkOverview({rpc:()=>({abortSignal:async()=>({data:null,error:null})})},'all','tasks'),/응답/);
+});
+test('only a missing overview v2 falls back to the same scope and page on older servers', async () => {
+ const calls=[];
+ let error={code:'PGRST202'};
+ const client={rpc:(name,args)=>({abortSignal:async signal=>{
+  assert.ok(signal instanceof AbortSignal);
+  calls.push([name,args]);
+  return name==='get_my_work_overview'?{data:view(),error:null}:{error};
+ }})};
+ const args={p_all:false,p_folder:'f',p_section:'completed',p_offset:50};
+ const read=()=>store.loadWorkOverview(client,'f','completed',50);
+ for(error of [{code:'PGRST202'},{code:'42883',message:'function worklog.get_my_work_overview_v2(boolean,uuid,text,integer) does not exist'}]){
+  assert.equal((await read()).records[0].id,'r');
+  assert.deepEqual(calls.splice(0),[['get_my_work_overview_v2',args],['get_my_work_overview',args]]);
+ }
+ for(error of [{code:'42501'},{code:'42883',message:'function other() does not exist'},{code:'PT409'}]){
+  await assert.rejects(read());
+  assert.deepEqual(calls.splice(0),[['get_my_work_overview_v2',args]]);
+ }
 });
 test('memo loading continues beyond the first overview page and uses owned edit times', async () => {
  const first = { ...record, id: 'loaded', recorded_at: '2026-10-01T00:00:00Z' };
@@ -67,7 +86,7 @@ test('memo loading continues beyond the first overview page and uses owned edit 
   },
  };
  const result = await listWorkMemos(client, 'owner', 'f', view([first], { total_count: 2 }), () => true);
- assert.deepEqual(calls, [['get_my_work_overview', { p_all: false, p_folder: 'f', p_section: 'notes', p_offset: 1 }]]);
+ assert.deepEqual(calls, [['get_my_work_overview_v2', { p_all: false, p_folder: 'f', p_section: 'notes', p_offset: 1 }]]);
  assert.deepEqual(result.map(row => [row.id, row.updated_at]), [
   ['loaded', '2026-10-01T00:00:00Z'], ['older', '2026-12-01T00:00:00Z'],
  ]);
@@ -137,6 +156,30 @@ test('Work shows completion problems beside the record and removes it after conf
   assert.doesNotMatch(nativeWords(h.render()),/Undated task/);
   assert.match(nativeWords(h.render()),/목록 연결 실패/);
   assert.equal(reads,2);
+ }finally{h.close();}
+});
+test('linked ChatGPT work only offers completion and keeps the status and attention needed by Undo',async()=>{
+ const linked={...record,title:'협의',action_kind:null,has_linked_schedule:true,status:'waiting',
+  due_at:'2026-12-13T16:00:00Z',next_attention_at:'2026-12-13T15:30:00Z'};
+ const changes=[];
+ const h=harness({loadWorkOverview:async(_client,_scope,section)=>view(section==='completed'
+  ?[{...linked,status:'completed',completed_at:'2026-12-14T01:00:00Z'}]:[linked])});
+ h.props.onComplete=async task=>{changes.push(task);return true;};
+ try{
+  await h.flush();
+  assert.match(nativeWords(h.render()),/일정 연결/);
+  h.button('협의 내용 보기').props.onPress();
+  assert.match(nativeWords(h.render()),/Same source/);
+  assert.equal(h.button('협의 관리'),undefined);
+  const press=h.button('협의 완료').props.onPress;
+  press();press();await tick();
+  assert.deepEqual(changes,[{pageId:'r',title:'협의',status:'대기',nextAttentionAt:linked.next_attention_at}]);
+  assert.equal(h.button('협의 완료'),undefined);
+  h.tab('완료').props.onPress();await h.flush();
+  h.button('협의 내용 보기').props.onPress();
+  assert.equal(h.button('협의 관리'),undefined);
+  assert.equal(h.button('협의 완료'),undefined);
+  assert.match(nativeWords(h.render()),/완료\s+2026-12-14/);
  }finally{h.close();}
 });
 test('task completion/edit and contextual move/reminder/delete keep existing callbacks',async()=>{

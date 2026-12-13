@@ -167,6 +167,34 @@ test('completion and undo keep their confirmed server result when list retrieval
 });
 
 
+test('completion and undo preserve a linked schedule and restore the separate task attention', async () => {
+  const task = { pageId: 'linked', title: '협의', status: '대기', nextAttentionAt: '2026-12-13T15:30:00Z' };
+  const schedules = { today: [{ id: 'meeting', workRecordId: 'linked', startsAt: '2026-12-13T16:00:00Z' }] };
+  let briefing = { structure: { today: [task] }, schedules: structuredClone(schedules) };
+  const writes = [];
+  const scope = {
+    session: {}, client: {}, reminderSessionEpoch: { capture: () => () => true },
+    taskBusyId: null, taskStatusInFlight: { current: false }, recordMutationInFlight: { current: false },
+    briefingBuckets: [{ key: 'today' }], setBriefing(update) { briefing = update(briefing); },
+    setTaskBusyId() {}, undoTask: null, setUndoTask(value) { scope.undoTask = value; },
+    clearMessage() {}, refreshAfterTaskStatus() {}, showMessage() {}, messageOf: e => e.message,
+    getFreshAccessToken: async () => 'synthetic',
+    updateWorklogStatus: async (...args) => writes.push(args),
+    undoWorklogAttention: async (...args) => writes.push(args),
+  };
+  const code = ['completeTaskInline', 'undoCompletedTask', 'removeVisibleRecord'].map(name => declaration(home, name)).join('\n');
+  const api = compile(code + '\nreturn { completeTaskInline, undoCompletedTask };', scope);
+  assert.equal(await api.completeTaskInline(task), true);
+  assert.deepEqual(briefing.structure.today, []);
+  assert.deepEqual(briefing.schedules, schedules);
+  await api.undoCompletedTask();
+  assert.deepEqual(briefing.schedules, schedules);
+  assert.deepEqual(writes, [
+    ['synthetic', 'linked', '완료'], ['synthetic', 'linked', '대기'],
+    ['synthetic', 'linked', null, task.nextAttentionAt],
+  ]);
+});
+
 test('two rapid taps on the same task create only one completed-status write', async () => {
   let release;
   const barrier = new Promise(resolve => { release = resolve; });

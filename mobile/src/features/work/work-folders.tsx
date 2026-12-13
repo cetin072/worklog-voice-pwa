@@ -165,6 +165,7 @@ export function WorkFolders({ createNoteRef, client, userId, revision, initialFo
     {section !== 'notes' && records.map(record => <View key={record.id} style={styles.record}>
       <Pressable accessibilityRole="button" accessibilityLabel={`${record.title} 내용 보기`} accessibilityState={{ expanded: expanded === record.id }} style={styles.open} onPress={() => setExpanded(value => value === record.id ? null : record.id)}>
         <Text style={styles.text}>{section === 'completed' ? '✓ ' : ''}{record.title}</Text>
+        {record.has_linked_schedule ? <Text style={styles.help}>일정 연결 · 완료해도 일정은 유지됩니다</Text> : null}
         {scope === 'all' || (currentFolder && record.folder_id !== currentFolder.id) ? <Text style={styles.help}>{folderPath(folders, record.folder_id)}</Text> : null}
         {section === 'completed' ? <Text style={styles.help}>완료 {record.completed_at || record.acknowledged_at ? seoulDate(record.completed_at || record.acknowledged_at!) : '날짜 미확인'}</Text> : record.due_at ? <Text style={styles.help}>기한 {seoulDate(record.due_at)}</Text> : null}
       </Pressable>
@@ -172,7 +173,10 @@ export function WorkFolders({ createNoteRef, client, userId, revision, initialFo
         {section !== 'completed' ? <RecordCompleteButton label={`${record.title} 완료`} disabled={disabled} pending={completingId === record.id} onPress={() => void completeRecord(record)} /> : null}
       </View>
       {completionError?.id === record.id ? <Text accessibilityLiveRegion="polite" style={styles.error}>{completionError.message}</Text> : null}
-      {expanded === record.id ? <View style={styles.details}><Text selectable style={styles.body}>{record.content || record.original_text || '추가 본문이 없습니다.'}</Text>{button(`${record.title} 관리`, () => setMenu(record), disabled, '관리')}</View> : null}
+      {expanded === record.id ? <View style={styles.details}>
+        <Text selectable style={styles.body}>{record.content || record.original_text || '추가 본문이 없습니다.'}</Text>
+        {!record.has_linked_schedule ? button(`${record.title} 관리`, () => setMenu(record), disabled, '관리') : null}
+      </View> : null}
     </View>)}
     {section !== 'notes' && sameScope && snapshot && nextOffset < snapshot.total_count ? button('더 불러오기', () => void loadMore(), disabled || Boolean(error)) : null}
     {editor || moving || menu ? <Modal transparent animationType="fade" onShow={() => editor && folderNameInput.current?.focus()} onRequestClose={closeDialog}>
