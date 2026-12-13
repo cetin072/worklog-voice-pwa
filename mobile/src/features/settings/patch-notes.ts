@@ -9,6 +9,15 @@ export type PatchNoteEntry = {
 // Keep only changes that are already merged to main. Development-only notes live in .patch-notes/.
 export const MOBILE_PATCH_NOTES: PatchNoteEntry[] = [
   {
+    date: '2026-12-14',
+    title: '개인 브리핑과 일정 알림 동기화',
+    summary: '홈의 개인 브리핑에서 업무수첩의 다음 일정과 먼저 확인할 업무, 폴더별 업무를 한눈에 볼 수 있습니다.',
+    items: [
+      '서버에서 지원하는 경우, ChatGPT로 등록한 일정 연결 업무를 업무 탭에서 완료하거나 실행 취소할 수 있습니다. 연결된 일정은 그대로 유지됩니다.',
+      'Android에서 앱을 열지 않아도 일정 알림을 동기화합니다. 절전이나 네트워크 상태에 따라 늦어질 수 있으며, 앱을 강제 종료했다면 다시 열어주세요.',
+    ],
+  },
+  {
     date: '2026-12-03',
     title: '시작 화면 정리',
     summary: '앱 이름과 슬로건의 간격을 넓히고 수첩 그림을 가운데에 배치했습니다.',
