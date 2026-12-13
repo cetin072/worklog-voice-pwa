@@ -50,10 +50,14 @@ test('both tabs share voice saves, with the same floating capture menu and label
 test('pending voice in either tab prevents leaving that tab',()=>{
  const js=ts.transpileModule(`${navigate};return setScreen;`,{compilerOptions:{jsx:ts.JsxEmit.React}}).outputText;
  for(const screen of ['home','work']){
-  let warned=0;const visits=[];const scope={captureExpanded:false,setCaptureExpanded:()=>{},screen,canOpenTaejang:true,quickVoiceNavigation:{current:true},warnPendingVoice:()=>warned++,applyScreen:x=>visits.push(x)};
+  let warned=0;const visits=[];const scope={captureExpanded:false,setCaptureExpanded:()=>{},screen,canOpenTaejang:true,quickVoiceNavigation:{current:true},warnPendingVoice:()=>warned++,applyScreen:x=>visits.push(x),
+    homeJump:{current:'agenda'},notificationScheduleId:'focus',setNotificationScheduleId:id=>{scope.notificationScheduleId=id;}};
   const go=new Function('scope',`with(scope){${js}}`)(scope);
   go(screen==='home'?'work':'home');assert.equal(warned,1);assert.deepEqual(visits,[]);
+  assert.equal(scope.notificationScheduleId,'focus');
   scope.quickVoiceNavigation.current=false;go('input');assert.deepEqual(visits,['input']);
+  assert.equal(scope.notificationScheduleId,screen==='home'?null:'focus');
+  assert.equal(scope.homeJump.current,screen==='home'?null:'agenda');
   scope.quickVoiceNavigation.current=true;go('taejang');assert.equal(warned,2);assert.deepEqual(visits,['input']);
   scope.quickVoiceNavigation.current=false;scope.canOpenTaejang=false;go('taejang');assert.deepEqual(visits,['input']);
   scope.canOpenTaejang=true;go('taejang');assert.deepEqual(visits,['input','taejang']);
