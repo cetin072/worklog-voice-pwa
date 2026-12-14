@@ -28,7 +28,8 @@ function rootName(id: string, folders: Map<string, WorkFolder>, names: Map<strin
 export async function loadBriefingFolders(client: PlatformSupabaseClient, ownerId: string, tasks: readonly BriefingTask[]) {
   const ids = [...new Set(tasks.flatMap(({ pageId }) => pageId && uuid.test(pageId) ? [pageId] : []))];
   const labels = new Map<string, string>();
-  if (!ids.length) return labels;
+  const rootIds = new Map<string, string>();
+  if (!ids.length) return { labels, rootIds };
 
   const batches: string[][] = [];
   for (let i = 0; i < ids.length; i += 100) batches.push(ids.slice(i, i + 100));
@@ -54,16 +55,19 @@ export async function loadBriefingFolders(client: PlatformSupabaseClient, ownerI
     for (let i = 2; used.has(name); i++) name = `${folder.name} (${i})`;
     used.add(name);
     names.set(folder.id, name);
+    rootIds.set(name, folder.id);
   }
   for (const id of ids) labels.set(id, '미분류');
   for (const row of rows.flat()) {
     if (row.folder_id !== null) labels.set(row.work_record_id, rootName(row.folder_id, byId, names));
   }
-  return labels;
+  return { labels, rootIds };
 }
 
-export function buildPersonalBriefing(briefing: MobileBriefing, folders: ReadonlyMap<string, string>, now: number) {
-  const { overdue, today, upcoming, undated } = homeOverview(briefing).structure;
+export function buildPersonalBriefing(briefing: MobileBriefing, folders: ReadonlyMap<string, string>, now: number,
+  structure: NonNullable<MobileBriefing['structure']> = homeOverview(briefing).structure) {
+  const { schedules } = briefing;
+  const { overdue = [], today = [], upcoming = [], undated = [] } = structure;
   // Keep a place for today's work even when there is a long backlog.
   const dated = [...overdue.slice(0, 1), ...today.slice(0, 1), ...overdue.slice(1), ...today.slice(1), ...upcoming];
   const byName = new Map<string, BriefingTask[]>();
@@ -75,7 +79,7 @@ export function buildPersonalBriefing(briefing: MobileBriefing, folders: Readonl
   }
   let nextSchedule: BriefingSchedule | null = null;
   let soonest = Infinity;
-  for (const event of [...(briefing.schedules?.today || []), ...(briefing.schedules?.upcoming || [])]) {
+  for (const event of [...(schedules?.today || []), ...(schedules?.upcoming || [])]) {
     if (event.allDay || !event.startsAt?.includes('T') || ['취소', '완료', 'cancelled', 'completed'].includes(event.status || '')) continue;
     const start = Date.parse(event.startsAt);
     if (start > now && start < soonest) {

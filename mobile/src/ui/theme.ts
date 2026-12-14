@@ -43,6 +43,18 @@ export function homePalette(dark: boolean): HomePalette {
   return dark ? homeDark : homeLight;
 }
 
+export function folderColor(name: string, theme: HomePalette) {
+  const light = theme.surface === homeLight.surface;
+  if (name === '미분류') return light ? '#68778f' : '#afbed3';
+  if (name === '반복 업무') return light ? '#2369be' : '#8db9ff';
+  const palette = light
+    ? ['#ae5708', '#b03f77', '#16758d', '#946c00', '#5453bd', '#087f62', '#8551bc']
+    : ['#ffb66d', '#ff96bd', '#69cfed', '#ffda91', '#999eff', '#6bdcb0', '#c8a2ff'];
+  let hash = 0;
+  for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return palette[hash % palette.length];
+}
+
 const layout = {
   radius: { card: 14, control: 12, compact: 10, pill: 999 },
   spacing: { page: 16, card: 16, section: 16, control: 12, compact: 8 },

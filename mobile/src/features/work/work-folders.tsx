@@ -1,5 +1,5 @@
 import { ThemedText as Text, ThemedTextInput as TextInput } from '@/src/ui/themed-controls';
-import { createThemedStyles } from '@/src/ui/theme';
+import { createThemedStyles, folderColor } from '@/src/ui/theme';
 import { useThemeStyles } from '@/src/ui/appearance-provider';
 import { LineIcon } from '@/src/ui/line-icon';
 import { useMobileTheme } from '@/src/ui/appearance-provider';
@@ -59,6 +59,8 @@ export function WorkFolders({ createNoteRef, client, userId, revision, initialFo
   const currentFolder = folders.find(item => item.id === scope);
   const sameScope = loadedKey === key;
   const term = query.toLowerCase();
+  const today = seoulDate();
+  const folderTint = (path: string) => folderColor(path.split(' / ')[0], theme.palette);
   const records = sameScope ? (snapshot?.records || []).filter(row => !term ||
     [row.title, row.content, row.original_text].some(field => field?.toLowerCase().includes(term))) : [];
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; epoch.current++; }; }, []);
@@ -133,14 +135,14 @@ export function WorkFolders({ createNoteRef, client, userId, revision, initialFo
 
   const button = (label: string, action: () => void, off = disabled, text = label) => <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={off} style={[styles.button, off && styles.disabled]} onPress={action}><Text style={styles.buttonText}>{text}</Text></Pressable>;
   const closeDialog = () => { if (!busy) { setEditor(null); setMoving(null); setMenu(null); } };
-  const scopeButton = (value: WorkScope, label: string, count?: number) => <Pressable key={value ?? 'unclassified'} accessibilityRole="button" accessibilityLabel={section === 'tasks' ? `${label} ${count ?? '확인 중'}개 할 일` : label} accessibilityState={{ selected: scope === value }} disabled={busy || externalBusy} style={[styles.folder, scope === value && styles.active]} onPress={() => { setScope(value); setExpanded(null); setFilterOpen(false); }}><Text style={[styles.folderName, scope === value && styles.selectedText]}>{label}</Text>{section === 'tasks' ? <Text style={styles.count}>{count ?? '—'}</Text> : null}</Pressable>;
+  const scopeButton = (value: WorkScope, label: string, count?: number) => <Pressable key={value ?? 'unclassified'} accessibilityRole="button" accessibilityLabel={section === 'tasks' ? `${label} ${count ?? '확인 중'}개 할 일` : label} accessibilityState={{ selected: scope === value }} disabled={busy || externalBusy} style={[styles.folder, scope === value && styles.active]} onPress={() => { setScope(value); setExpanded(null); setFilterOpen(false); }}><Text style={[styles.folderName, scope === value && styles.selectedText]}>{label}</Text>{section === 'tasks' ? <Text style={[styles.count, value !== 'all' && { color: folderTint(label) }]}>{count ?? '—'}</Text> : null}</Pressable>;
   return <View style={styles.card}>
     <View style={styles.heading}><Text style={styles.title}>업무</Text><View style={styles.actions}>
       <Pressable accessibilityRole="button" accessibilityLabel="목록 검색" accessibilityState={{expanded: searchOpen}} style={styles.menuButton} onPress={() => { setSearchOpen(!searchOpen); setQuery(''); setDraft(''); }}><LineIcon name="search" color={theme.colors.link} /></Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel="업무 메뉴" style={styles.menuButton} onPress={() => setMenu('workspace')}><LineIcon name="more" color={theme.colors.link} /></Pressable>
     </View></View>
     <View style={styles.tabs}>{([['tasks', '할 일'], ['notes', '메모·자료'], ['completed', '완료']] as const).map(([value, label]) => <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: section === value }} disabled={busy || externalBusy} style={[styles.tab, section === value && styles.active]} onPress={() => { setSection(value); setExpanded(null); }}><Text style={[styles.tabText, section === value && styles.selectedText]}>{label}</Text></Pressable>)}</View>
-    <Pressable accessibilityRole="button" accessibilityLabel="폴더 선택" accessibilityState={{ expanded: filterOpen }} style={styles.refresh} onPress={() => setFilterOpen(!filterOpen)}><Text style={styles.link}>{scope === 'all' ? '전체 폴더' : folderPath(folders, scope)} {filterOpen ? '⌃' : '⌄'}</Text></Pressable>
+    <Pressable accessibilityRole="button" accessibilityLabel="폴더 선택" accessibilityState={{ expanded: filterOpen }} style={styles.refresh} onPress={() => setFilterOpen(!filterOpen)}><Text style={[styles.link, scope !== 'all' && { color: folderTint(folderPath(folders, scope)) }]}>{scope === 'all' ? '전체 폴더' : folderPath(folders, scope)} {filterOpen ? '⌃' : '⌄'}</Text></Pressable>
     {filterOpen ? <>
     <View style={styles.folders}>
       {scopeButton('all', '전체', snapshot?.all_tasks)}
@@ -162,22 +164,27 @@ export function WorkFolders({ createNoteRef, client, userId, revision, initialFo
     {busy ? <Text accessibilityLiveRegion="polite" style={styles.help}>저장 확인 중…</Text> : null}
     {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text> : null}
     {section === 'tasks' && sameScope && !loading && !error && !records.length ? <Text style={styles.empty}>{query ? '검색 결과가 없습니다.' : '남은 할 일이 없습니다.'}</Text> : null}
-    {section !== 'notes' && records.map(record => <View key={record.id} style={styles.record}>
-      <Pressable accessibilityRole="button" accessibilityLabel={`${record.title} 내용 보기`} accessibilityState={{ expanded: expanded === record.id }} style={styles.open} onPress={() => setExpanded(value => value === record.id ? null : record.id)}>
-        <Text style={styles.text}>{section === 'completed' ? '✓ ' : ''}{record.title}</Text>
-        {record.has_linked_schedule ? <Text style={styles.help}>일정 연결 · 완료해도 일정은 유지됩니다</Text> : null}
-        {scope === 'all' || (currentFolder && record.folder_id !== currentFolder.id) ? <Text style={styles.help}>{folderPath(folders, record.folder_id)}</Text> : null}
-        {section === 'completed' ? <Text style={styles.help}>완료 {record.completed_at || record.acknowledged_at ? seoulDate(record.completed_at || record.acknowledged_at!) : '날짜 미확인'}</Text> : record.due_at ? <Text style={styles.help}>기한 {seoulDate(record.due_at)}</Text> : null}
-      </Pressable>
-      <View style={styles.recordActions}>
-        {section !== 'completed' ? <RecordCompleteButton label={`${record.title} 완료`} disabled={disabled} pending={completingId === record.id} onPress={() => void completeRecord(record)} /> : null}
-      </View>
-      {completionError?.id === record.id ? <Text accessibilityLiveRegion="polite" style={styles.error}>{completionError.message}</Text> : null}
-      {expanded === record.id ? <View style={styles.details}>
-        <Text selectable style={styles.body}>{record.content || record.original_text || '추가 본문이 없습니다.'}</Text>
-        {!record.has_linked_schedule ? button(`${record.title} 관리`, () => setMenu(record), disabled, '관리') : null}
-      </View> : null}
-    </View>)}
+    {section !== 'notes' && records.map(record => {
+      const path = folderPath(folders, record.folder_id);
+      const due = record.due_at ? seoulDate(record.due_at) : '';
+      const late = !!due && due < today;
+      return <View key={record.id} style={styles.record}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`${record.title} 내용 보기`} accessibilityState={{ expanded: expanded === record.id }} style={styles.open} onPress={() => setExpanded(value => value === record.id ? null : record.id)}>
+          <Text style={styles.text}>{section === 'completed' ? '✓ ' : ''}{record.title}</Text>
+          {record.has_linked_schedule ? <Text style={styles.help}>일정 연결 · 완료해도 일정은 유지됩니다</Text> : null}
+          {scope === 'all' || (currentFolder && record.folder_id !== currentFolder.id) ? <Text style={[styles.help, { color: folderTint(path) }]}>{path}</Text> : null}
+          {section === 'completed' ? <Text style={styles.help}>완료 {record.completed_at || record.acknowledged_at ? seoulDate(record.completed_at || record.acknowledged_at!) : '날짜 미확인'}</Text> : due ? <Text style={[styles.help, late && { color: theme.palette.sunday }]}>{late ? '기한 지남 · ' : '기한 '}{due}</Text> : null}
+        </Pressable>
+        <View style={styles.recordActions}>
+          {section !== 'completed' ? <RecordCompleteButton label={`${record.title} 완료`} disabled={disabled} pending={completingId === record.id} onPress={() => void completeRecord(record)} /> : null}
+        </View>
+        {completionError?.id === record.id ? <Text accessibilityLiveRegion="polite" style={styles.error}>{completionError.message}</Text> : null}
+        {expanded === record.id ? <View style={styles.details}>
+          <Text selectable style={styles.body}>{record.content || record.original_text || '추가 본문이 없습니다.'}</Text>
+          {!record.has_linked_schedule ? button(`${record.title} 관리`, () => setMenu(record), disabled, '관리') : null}
+        </View> : null}
+      </View>;
+    })}
     {section !== 'notes' && sameScope && snapshot && nextOffset < snapshot.total_count ? button('더 불러오기', () => void loadMore(), disabled || Boolean(error)) : null}
     {editor || moving || menu ? <Modal transparent animationType="fade" onShow={() => editor && folderNameInput.current?.focus()} onRequestClose={closeDialog}>
       <KeyboardAvoidingView style={styles.editorOverlay} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -241,7 +248,7 @@ const themedStyles = createThemedStyles(mobileTheme => {
   details: { width: '100%', gap: 8 },
   record: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingVertical: 10, borderTopWidth: 1, borderTopColor: mobileTheme.colors.borderSubtle },
   recordActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
-  open: { flexGrow: 1, flexBasis: '65%', minHeight: 48, gap: 4, justifyContent: 'center' },
+  open: { flexGrow: 1, flexBasis: '60%', minHeight: 48, gap: 4, justifyContent: 'center' },
   error: { color: mobileTheme.colors.danger, lineHeight: 22 },
 });
 });
