@@ -26,7 +26,7 @@ test('actual bottom navigation preserves Home/Work and adds Taejang only with ve
   assert.equal(tree.props.style[1].paddingBottom,20);
  }
  assert.match(source,/bottomTabs: \{ flexShrink: 0/);
- assert.match(source,/paddingBottom: showQuickVoice \? 88 : 16/);
+ assert.match(source,/showQuickVoice && styles\.captureSpace[\s\S]*captureSpace: \{ paddingBottom: 70/);
  assert.match(source,/setManagementReturn\('settings'\);setScreen\('subscriptions'\)/);
 });
 
@@ -62,4 +62,18 @@ test('pending voice in either tab prevents leaving that tab',()=>{
   scope.quickVoiceNavigation.current=false;scope.canOpenTaejang=false;go('taejang');assert.deepEqual(visits,['input']);
   scope.canOpenTaejang=true;go('taejang');assert.deepEqual(visits,['input','taejang']);
  }
+});
+
+test('opening search from settings replaces any previous return destination', () => {
+  const js = ts.transpileModule(navigate + '\nreturn setScreen;', { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
+  for (const screen of ['work', 'settings', 'journal', 'home']) {
+    const scope = {
+      screen, quickVoiceNavigation: { current: false }, homeJump: { current: null },
+      setSearchReturn(value) { scope.origin = value; },
+      setCaptureExpanded() {}, setNotificationScheduleId() {}, applyScreen() {},
+    };
+    const go = new Function('scope', 'with(scope){' + js + '}')(scope);
+    go('recordSearch');
+    assert.equal(scope.origin, screen);
+  }
 });

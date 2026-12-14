@@ -112,7 +112,7 @@ test('App shell reserves space for the voice dock, two bottom tabs and safe area
   assert.match(appShellSource, /useSafeAreaInsets/);
   assert.match(appShellSource, /paddingTop: insets\.top/);
   assert.match(appShellSource, /quickVoiceFooter: \{ position: 'absolute'/);
-  assert.match(appShellSource, /paddingBottom: showQuickVoice \? 88 : 16/);
+  assert.match(appShellSource, /showQuickVoice && styles\.captureSpace[\s\S]*captureSpace: \{ paddingBottom: 70/);
   assert.doesNotMatch(appShellSource, /PrimaryNavigation/);
 });
 

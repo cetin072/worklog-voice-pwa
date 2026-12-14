@@ -281,3 +281,23 @@ test('explicit Home refresh invalidates the calendar even if the briefing is off
   assert.match(source, /revision=\{homeCalendarRevision\}/);
   assert.doesNotMatch(source, /revision=\{briefingNow\}/);
 });
+
+test('Home and briefing completion route a repeat only to its selected occurrence', async t => {
+  const row = { workRecordId: 'master', key: 'one', originalDate: '2026-12-14' };
+  const mutate = t.mock.fn(async () => true);
+  const completeTaskInline = t.mock.fn(async () => true);
+  const scope = {
+    recurring: { mutate }, completeTaskInline,
+    repeatRow: task => task.pageId === 'repeat:master:one' ? row : undefined,
+    setUndoTask() {}, setRepeatUndo(value) { scope.repeatUndo = value; },
+  };
+  const complete = compile(declaration(home, 'completeHomeTask') + '\nreturn completeHomeTask;', scope);
+  assert.equal(await complete({ pageId: 'repeat:master:one' }), true);
+  assert.deepEqual(mutate.mock.calls[0].arguments, ['master', { op: 'complete', key: 'one', originalDate: row.originalDate }]);
+  assert.equal(scope.repeatUndo, row);
+  assert.equal(await complete({ pageId: 'repeat:master:stale' }), false);
+  assert.equal(completeTaskInline.mock.callCount(), 0);
+  assert.equal(await complete({ pageId: 'ordinary' }), true);
+  assert.equal(completeTaskInline.mock.callCount(), 1);
+  assert.equal(mutate.mock.callCount(), 1);
+});

@@ -28,6 +28,7 @@ test('home summary keeps attention work in the single actionable list', () => {
   assert.match(appSource, /<HomeOverviewPanel/);
   assert.doesNotMatch(appSource, /summaryGrid/);
   assert.doesNotMatch(appSource, /<FocusTaskRow/);
-  assert.match(appSource, /completeTaskInline\(task\)/);
+  assert.match(appSource, /onComplete=\{\(\) => void completeHomeTask\(task\)\}/);
+  assert.match(appSource, /return completeTaskInline\(task, onError\)/);
   assert.match(appSource, /다시 확인할 업무/);
 });

@@ -11,10 +11,13 @@ const structure = { today: tasks, overdue: [], upcoming: [], undated: [] };
 const schedule = { title: '합성 회의', startsAt: '2026-12-13T16:00:00Z' };
 const briefing = { today: '2026-12-14', structure, schedules: { today: [schedule] } };
 const labels = new Map(tasks.map(t => [t.pageId, '개인 폴더']));
-function panel(loadBriefingFolders) {
+const order = await import('../mobile/src/features/home/briefing-order.ts');
+function panel(loadBriefingFolders, storage = { getItem: async () => null }) {
   const h = nativeComponentHarness('mobile/src/features/home/personal-briefing-panel.tsx', 'PersonalBriefingPanel', {
     './home-calendar-model': { seoulDate },
-    './personal-briefing': { ...model, loadBriefingFolders }, '@/src/ui/theme': { homeControl: 48 },
+    './briefing-order': order,
+    '@/src/platform/secure-storage': { secureSessionStorage: storage },
+    './personal-briefing': { ...model, loadBriefingFolders: async (...args) => ({ labels: await loadBriefingFolders(...args), rootIds: new Map() }) }, '@/src/ui/theme': { homeControl: 48 },
   });
   const opened = [];
   const props = { client: {}, ownerId: 'a', briefing, structure, palette: {}, now: Date.parse('2026-12-13T15:00:00Z'),
@@ -97,4 +100,63 @@ test('Home routes work, recurring and schedule taps to existing screens and keep
   const occurrence = { pageId: 'repeat:r:1' };
   panel.onTask(tasks[1]); panel.onTask(occurrence); panel.onSchedule(schedule);
   assert.deepEqual(opened, [tasks[1], occurrence, '2026-12-14']);
+});
+
+test('checking a task in two places shares one write, retains failures and supports retry', async t => {
+  const p = panel(async () => labels);
+  t.after(p.close);
+  const pending = Promise.withResolvers();
+  const complete = t.mock.fn(() => pending.promise);
+  p.props.onComplete = complete;
+  p.render(); await p.effects();
+  p.button('개인 폴더 8건').props.onPress();
+  const checks = nativeNodes(p.render()).filter(n => n.props.accessibilityLabel === '합성 업무 0 완료 처리');
+  assert.equal(checks.length, 2);
+  checks.forEach(n => n.props.onPress());
+  assert.equal(complete.mock.callCount(), 1);
+  assert.equal(complete.mock.calls[0].arguments[0], tasks[0]);
+  assert.equal(p.button('합성 업무 0 완료 처리').props.disabled, true);
+  pending.resolve(false); await p.effects();
+  assert.match(nativeWords(p.render()), /완료를 확인하지/);
+  complete.mock.mockImplementationOnce(async () => true);
+  p.button('합성 업무 0 완료 처리').props.onPress();
+  await p.effects();
+  assert.equal(complete.mock.callCount(), 2);
+  assert.doesNotMatch(nativeWords(p.render()), /완료를 확인하지/);
+  assert.deepEqual(p.opened, []);
+});
+
+test('order editing isolates priorities, folders and tasks, supports cancel, failed save, retry and reopen', async t => {
+  const data = new Map();
+  const storage = {
+    getItem: async key => data.get(key),
+    setItem: t.mock.fn(async (key, value) => data.set(key, value)),
+  };
+  const load = async () => new Map(tasks.map((task, i) => [task.pageId, i < 2 ? 'A' : 'B']));
+  const p = panel(load, storage);
+  t.after(p.close);
+  const tap = (app, label) => nativeNodes(app.render()).find(n => n.type === 'Pressable' &&
+    (n.props.accessibilityLabel === label || nativeWords(n).trim() === label)).props.onPress();
+  p.render(); await p.effects();
+  tap(p, '순서 편집');
+  assert.equal(p.button('합성 업무 0 완료 처리'), undefined);
+  tap(p, 'A 아래로');
+  tap(p, '취소');
+  assert.equal(storage.setItem.mock.callCount(), 0);
+  tap(p, '순서 편집');
+  tap(p, '합성 업무 0 아래로');
+  tap(p, 'B 위로');
+  tap(p, 'B 6건');
+  tap(p, '합성 업무 3 위로');
+  storage.setItem.mock.mockImplementationOnce(async () => { throw Error('offline'); });
+  tap(p, '저장'); await p.effects();
+  assert.match(nativeWords(p.render()), /저장 실패/);
+  tap(p, '저장'); await p.effects();
+  assert.deepEqual([...data.keys()], ['briefing-order-v1.a']);
+  const fresh = panel(load, storage);
+  t.after(fresh.close);
+  fresh.render(); await fresh.effects();
+  const words = nativeWords(fresh.render());
+  assert.match(words, /우선 확인.*합성 업무 1.*합성 업무 0.*폴더별 업무.*B.*합성 업무 3.*A.*합성 업무 0/s);
+  assert.deepEqual(tasks.map(t => t.pageId), ['0','1','2','3','4','5','6','7']);
 });

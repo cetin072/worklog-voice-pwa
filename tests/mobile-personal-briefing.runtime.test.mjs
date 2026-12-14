@@ -40,12 +40,12 @@ test('folder reads use unique UUIDs in owner-scoped batches, excluding synthetic
   const { client, batches } = fixture();
   const tasks = Array.from({ length: 205 }, (_, i) => task(i));
   const repeat = { pageId: 'repeat:' + id(1) + ':2026-12-14' };
-  const labels = await loadBriefingFolders(client, 'owner', [...tasks, task(1), repeat, {}, { pageId: 'bad' }]);
+  const { labels } = await loadBriefingFolders(client, 'owner', [...tasks, task(1), repeat, {}, { pageId: 'bad' }]);
   assert.deepEqual(batches.map(batch => batch.length), [100, 100, 5]);
   assert.deepEqual(batches.flat(), tasks.map(t => t.pageId));
   assert.equal(labels.size, 205);
   assert.equal(labels.get(id(1)), '미분류');
-  assert.equal((await loadBriefingFolders({}, 'owner', [repeat])).size, 0);
+  assert.equal((await loadBriefingFolders({}, 'owner', [repeat])).labels.size, 0);
   const result = buildPersonalBriefing({ structure: { today: [repeat, task(2)] } }, new Map(), now);
   assert.deepEqual(result.groups.map(g => g.name), ['반복 업무', '폴더 확인 필요']);
 });
@@ -58,7 +58,7 @@ test('nested tasks share their root while missing, cyclic, same-name and unassig
     ({ work_record_id: id(i), folder_id, user_id: 'owner' }));
   const { client } = fixture(folders, rows);
   const tasks = Array.from({ length: 8 }, (_, i) => task(i));
-  const labels = await loadBriefingFolders(client, 'owner', tasks);
+  const { labels } = await loadBriefingFolders(client, 'owner', tasks);
   const { groups, priorities } = buildPersonalBriefing({ structure: { undated: tasks } }, labels, now);
   assert.deepEqual(groups.map(g => [g.name, g.tasks.length]), [
     ['사업', 2], ['사업 (2)', 1], ['폴더 누락', 1], ['폴더 순환', 1], ['미분류 (2)', 1], ['미분류', 2],
