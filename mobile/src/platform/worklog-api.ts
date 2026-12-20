@@ -2,6 +2,30 @@ import { withRequestDeadline } from './request-deadline';
 import { getApiBaseUrl } from './config';
 import type { PlatformSupabaseClient } from './supabase';
 
+export async function suggestVoiceTitle(client: PlatformSupabaseClient, ownerId: string, title: string): Promise<string> {
+  const source = title.trim();
+  if (!source || source.length > 300) throw new Error('Invalid title request');
+  return withRequestDeadline(async signal => {
+    const { data, error } = await client.auth.getSession();
+    const token = data.session?.access_token;
+    if (error || !token || data.session?.user.id !== ownerId || signal.aborted) throw new Error('Session changed');
+    const response = await fetch(`${getApiBaseUrl()}/api/voice-title`, {
+      method: 'POST',
+      signal,
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+      body: JSON.stringify({ title: source }),
+    });
+    if (response.status === 403 || response.status === 503) throw new Error('LUNA_UNAVAILABLE');
+    if (!response.ok) throw new Error('Title request failed');
+    const result = await response.json();
+    const suggestion = typeof result?.title === 'string' ? result.title.trim() : '';
+    if (!suggestion || suggestion.length > 160 || /[\r\n]/.test(suggestion)) {
+      throw new Error('Invalid title response');
+    }
+    return suggestion;
+  }, 12000);
+}
+
 export type BriefingTask = {
   pageId?: string;
   title?: string;

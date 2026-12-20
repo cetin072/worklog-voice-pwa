@@ -74,7 +74,7 @@ import { MOBILE_PATCH_NOTES } from '@/src/features/settings/patch-notes';
 import { appBuildInfo } from '@/src/features/settings/app-build-info';
 import { ReminderSettings } from '@/src/features/settings/reminder-settings';
 import { createSerialTaskQueue } from '@/src/platform/serial-task-queue';
-import { type BriefingNote, type BriefingSchedule, type BriefingTask, type MobileBriefing, type WorkJournalDay, type WorkJournalNote, type WorkJournalRecord, deleteWorklog, loadBriefing, loadWorkJournalDay, postponeWorklog, readWorklogDetails, saveWorklog, setWorklogAttention, undoPostponeWorklog, undoWorklogAttention, updateBriefingNoteState, updateWorklogDetails, updateWorklogStatus } from '@/src/platform/worklog-api';
+import { type BriefingNote, type BriefingSchedule, type BriefingTask, type MobileBriefing, type WorkJournalDay, type WorkJournalNote, type WorkJournalRecord, deleteWorklog, loadBriefing, loadWorkJournalDay, postponeWorklog, readWorklogDetails, saveWorklog, setWorklogAttention, suggestVoiceTitle, undoPostponeWorklog, undoWorklogAttention, updateBriefingNoteState, updateWorklogDetails, updateWorklogStatus } from '@/src/platform/worklog-api';
 
 import { getFreshAccessToken } from '@/src/platform/authenticated-access';
 import { usePlatform } from '@/src/providers/platform-provider';
@@ -1856,6 +1856,8 @@ function HomeScreenApp({ androidTouchSmoke = false, initialScreen = 'home', init
   {personalCalendarOpen && config?.dataSchema === 'worklog' ? <PersonalCalendarSheet repeatingWorks={recurring.works} onOpenRepeating={(id,date)=>{setPersonalCalendarOpen(false);setRepeatDetail({workId:id.split(':')[1],focusDate:date});}} key={session.user.id} initialDate={personalCalendarDate} initialEdit={personalCalendarEdit} startInDraft={personalCalendarCreate} onClose={() => setPersonalCalendarOpen(false)} onSaved={() => { void refreshBriefing(); }} /> : null}
   <WorkRecordEditSheet
     key={`${session.user.id}:${editTaskId || 'closed'}`}
+    suggestTitle={process.env.EXPO_PUBLIC_LUNA_TITLE_ENABLED === 'true' && client && config?.dataSchema === 'worklog' && !androidTouchSmoke
+      ? title => suggestVoiceTitle(client, session.user.id, title) : undefined}
     client={config?.dataSchema === 'worklog' ? client : null}
     recordId={editTaskId}
     ownerId={session.user.id}

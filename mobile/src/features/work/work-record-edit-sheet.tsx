@@ -25,6 +25,7 @@ export type WorkRecordEditSheetProps = Readonly<{
   statusText?: string;
   statusTone?: 'neutral' | 'success' | 'error';
   onTitle(value: string): void;
+  suggestTitle?(title: string): Promise<string>;
   onDate(value: string): void;
   onTime(value: string): void;
   onActionKind?(value: 'task' | 'note'): void;
@@ -62,6 +63,62 @@ function dateLabel(value: string) {
   return `${Number(match[1])}. ${Number(match[2])}. ${Number(match[3])}.`;
 }
 
+// The editor is keyed by owner/record, this control by title. Discard late replies after either changes.
+export function TitleSuggestion({ title, request, onApply }: {
+  title: string;
+  request(title: string): Promise<string>;
+  onApply(value: string): void;
+}) {
+  const styles = useThemeStyles(themedStyles);
+  const [busy, setBusy] = useState(false);
+  const [proposal, setProposal] = useState('');
+  const [notice, setNotice] = useState('');
+  const pending = useRef(false);
+  useEffect(() => () => { pending.current = false; }, []);
+
+  async function suggest() {
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    setNotice('');
+    try {
+      const next = await request(title);
+      if (!pending.current) return;
+      if (next === title.trim()) setNotice('현재 업무명을 그대로 사용해도 됩니다.');
+      else setProposal(next);
+    } catch (error) {
+      if (pending.current) setNotice(error instanceof Error && error.message === 'LUNA_UNAVAILABLE'
+        ? '지금은 Luna를 사용할 수 없습니다.'
+        : '보정안을 받지 못했습니다. 다시 시도해 주세요.');
+    } finally {
+      if (pending.current) setBusy(false);
+      pending.current = false;
+    }
+  }
+
+  return <View style={styles.kindSection}>
+    {proposal ? <>
+      <Text style={styles.status} accessibilityLiveRegion="polite">Luna 제안 · {proposal}</Text>
+      <View style={styles.kindRow}>
+        <Pressable accessibilityRole="button" style={styles.kindChoice} onPress={() => setProposal('')}>
+          <Text style={styles.kindChoiceText}>그대로 두기</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" style={[styles.kindChoice, styles.kindChoiceActive]} onPress={() => onApply(proposal)}>
+          <Text style={styles.kindChoiceText}>업무명에 반영</Text>
+        </Pressable>
+      </View>
+    </> : <>
+      <Text style={styles.help}>보정을 요청하면 현재 업무명만 OpenAI에 전송합니다.</Text>
+      <View style={styles.kindRow}>
+        <Pressable accessibilityRole="button" style={styles.kindChoice} disabled={busy} onPress={suggest}>
+          <Text style={styles.kindChoiceText}>{busy ? '보정 중…' : 'Luna로 업무명 보정'}</Text>
+        </Pressable>
+      </View>
+      {notice ? <Text style={styles.help} accessibilityLiveRegion="polite">{notice}</Text> : null}
+    </>}
+  </View>;
+}
+
 export function WorkRecordEditSheet({
   visible,
   title,
@@ -77,6 +134,7 @@ export function WorkRecordEditSheet({
   statusText = '',
   statusTone = 'neutral',
   onTitle,
+  suggestTitle,
   onDate,
   onTime,
   onActionKind,
@@ -160,6 +218,8 @@ export function WorkRecordEditSheet({
           value={title}
           onChangeText={onTitle}
         />
+        {visible && ready && !inputBlocked && suggestTitle && title.trim() && title.trim().length <= 300 ?
+          <TitleSuggestion key={title} title={title} request={suggestTitle} onApply={onTitle} /> : null}
 
         {folderDestination ? <View style={styles.kindSection}>
           <Text style={styles.label}>보관 방식</Text>
