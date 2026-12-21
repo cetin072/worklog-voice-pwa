@@ -74,7 +74,7 @@ test('반복 업무 실제 SQL: 원본 소유자·회차 검증·완료/Undo·�
   assert.deepEqual((await calendar(nextMarch)).map(event => event.date), [firstFriday.toISOString().slice(0,10)]);
   // Same-week transition uses the existing revision cutoff independently of the rule anchor.
   // Derive dates from SQL's current Seoul date so this remains valid on later CI runs.
-  const seoulToday=(await db.query("select (now() at time zone 'Asia/Seoul')::date::text day")).rows[0].day;
+  const seoulToday=(await db.query("select (now() at time zone 'Asia/Seoul')::date::text as seoul_day")).rows[0].seoul_day;
   const shift=(day,n)=>new Date(Date.parse(day+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);
   const monday=shift(seoulToday,7-((new Date(seoulToday+'T12:00:00Z').getUTCDay()+6)%7));
   const oldDate=shift(monday,1), newDate=shift(monday,3), oldHistory=shift(oldDate,-7);
