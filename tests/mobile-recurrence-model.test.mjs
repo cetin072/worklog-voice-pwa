@@ -114,3 +114,58 @@ test('홈 다가오는 업무는 반복 업무별 다음 미완료 회차만 표
  ]);
  assert.equal(m.repeatOccurrences(monthly,'2026-11-30','2027-01-30').length,3);
 });
+
+test('요일 변경 주에 기존 예정 유지 또는 교체를 명시하고 달력·홈·알림은 같은 회차를 보여준다', () => {
+ const w = work(rule({anchor:'2026-12-01',weekdays:[2]}));
+ w.state.revisions[0].time = '09:00';
+ const previous = m.repeatOccurrences(w,'2026-12-29','2026-12-29')[0];
+ w.state.occurrences[previous.key] = {...previous,status:'completed',completedOn:previous.dueDate};
+ const today = '2027-01-04';
+ const next = {...w.state.revisions[0],version:2,from:'2027-01-07',rule:rule({anchor:'2027-01-07',weekdays:[4]})};
+ const snapshot = JSON.stringify(w);
+ const overlap = m.weeklyRevisionOverlap(w,next,today);
+ assert.deepEqual(overlap,{oldDates:['2027-01-05'],newDates:['2027-01-07'],replaceFrom:'2027-01-05'});
+ assert.equal(JSON.stringify(w),snapshot,'preview is read-only');
+ const apply = from => ({...w,state:{...w.state,revisions:[...w.state.revisions,{...next,from}]}});
+ const keep = apply(next.from), replace = apply(overlap.replaceFrom);
+ assert.deepEqual(dates(keep,'2027-01-04','2027-01-10'),['2027-01-05','2027-01-07']);
+ assert.deepEqual(dates(replace,'2027-01-04','2027-01-17'),['2027-01-07','2027-01-14']);
+ assert.equal(m.repeatOccurrences(replace,'2026-12-29','2026-12-29')[0].status,'completed');
+ assert.equal(recurringCalendarEvents([replace],'2027-01')[0].starts_at,'2027-01-07T09:00:00+09:00');
+ assert.equal(home.recurringHomeProjection({today:[],overdue:[],upcoming:[],undated:[]},[replace],today).structure.upcoming[0].dueKey,'2027-01-07');
+ assert.equal(planRepeatReminders([replace],'owner',today,Date.parse(today+'T00:00:00+09:00'))[0].at,'2027-01-07T09:00:00+09:00');
+});
+
+test('이미 완료/건너뛴 회차, 날짜 변경 예외, 의도적인 복수 요일과 지난 일정은 자동 대체하지 않는다', () => {
+ const make = (weekdays=[2]) => work(rule({anchor:'2026-12-01',weekdays}));
+ const today='2027-01-04';
+ const nextFor = w => ({...w.state.revisions[0],version:2,from:'2027-01-07',rule:rule({anchor:'2027-01-07',weekdays:[4]})});
+ for (const status of ['completed','skipped']) {
+   const w = make(), old = m.repeatOccurrences(w,'2027-01-05','2027-01-05')[0];
+   w.state.occurrences[old.key]={...old,status,completedOn:status==='completed'?old.dueDate:null};
+   assert.equal(m.weeklyRevisionOverlap(w,nextFor(w),today),null);
+ }
+ const multi=make();
+ assert.equal(m.weeklyRevisionOverlap(multi,{...nextFor(multi),rule:rule({anchor:'2027-01-07',weekdays:[2,4]})},today),null);
+ assert.equal(m.weeklyRevisionOverlap(multi,nextFor(multi),'2027-01-06'),null);
+ const retained=make([2,3]);
+ const mixed={...nextFor(retained),rule:rule({anchor:'2027-01-07',weekdays:[3,4]})};
+ assert.equal(m.weeklyRevisionOverlap(retained,mixed,today).replaceFrom,null,'retained Wednesday must not be removed');
+ const edited=make(), old=m.repeatOccurrences(edited,'2027-01-05','2027-01-05')[0];
+ edited.state.occurrences[old.key]={...old,time:'15:00'};
+ assert.equal(m.weeklyRevisionOverlap(edited,nextFor(edited),today).replaceFrom,null);
+ const moved=make([2,3]), wed=m.repeatOccurrences(moved,'2027-01-06','2027-01-06')[0];
+ moved.state.occurrences[wed.key]={...wed,dueDate:'2027-02-01'};
+ assert.equal(m.weeklyRevisionOverlap(moved,nextFor(moved),today).replaceFrom,null);
+ const first=work(rule({anchor:'2027-01-05',weekdays:[2]}));
+ assert.equal(m.weeklyRevisionOverlap(first,nextFor(first),today).replaceFrom,null,'server requires increasing revision effective dates');
+ assert.equal(m.weeklyRevisionOverlap(multi,{...nextFor(multi),from:'2027-01-04',rule:rule({anchor:'2027-01-04',weekdays:[4]})},today),null);
+});
+
+test('주간 전환은 실제 새 회차가 같은 표시 주에 있을 때만 경고한다', () => {
+ const w=work(rule({anchor:'2026-12-01',weekdays:[2]}));
+ const next={...w.state.revisions[0],version:2,from:'2027-01-08',rule:rule({anchor:'2027-01-08',weekdays:[4]})};
+ assert.equal(m.weeklyRevisionOverlap(w,next,'2027-01-04'),null,'Thursday already passed before anchor; next week is distinct');
+ const sunday={...next,from:'2027-01-10',rule:rule({anchor:'2027-01-10',weekdays:[7]})};
+ assert.equal(m.weeklyRevisionOverlap(w,sunday,'2027-01-04'),null,'Sunday begins a new displayed calendar week');
+});
