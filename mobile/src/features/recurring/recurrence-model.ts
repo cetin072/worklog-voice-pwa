@@ -91,6 +91,52 @@ export function repeatOccurrences(work: RepeatingWork, from: string, through: st
   }
   return [...out.values()].sort((a,b) => a.dueDate.localeCompare(b.dueDate) || a.key.localeCompare(b.key));
 }
+/**
+ * A weekly rule starts on its selected date, so an earlier pending occurrence
+ * in that calendar week may still belong to the old revision. Preview both
+ * choices without editing history or silently dropping an explicit exception.
+ */
+export function weeklyRevisionOverlap(work: RepeatingWork, next: RepeatRevision, today: string) {
+  const current = work.state.revisions.at(-1);
+  if (!current || current.rule.kind !== 'weekly' || next.rule.kind !== 'weekly'
+      || next.from <= today || next.from <= current.from
+      || current.rule.weekdays.every(day => next.rule.weekdays.includes(day))) return null;
+
+  // Match the home calendar's Sunday–Saturday week, not a rolling seven days.
+  const weekStart = shiftDay(next.from, -(repeatWeekday(next.from) % 7));
+  const last = shiftDay(weekStart, 6);
+  const weekEnd = last > '2199-12-31' ? '2199-12-31' : last;
+  const start = weekStart < today ? today : weekStart;
+  const previousEnd = shiftDay(next.from, -1);
+  if (start > previousEnd) return null;
+
+  const prior = repeatOccurrences(work, start, previousEnd)
+    .filter(row => row.status === 'pending'
+      && !next.rule.weekdays.includes(repeatWeekday(row.originalDate)));
+  if (!prior.length) return null;
+
+  const revised: RepeatingWork = {
+    ...work,
+    state: { ...work.state, revisions: [...work.state.revisions, { ...next, version: current.version + 1 }] },
+  };
+  const upcoming = repeatOccurrences(revised, next.from, weekEnd)
+    .filter(row => row.status === 'pending' && row.ruleVersion === current.version + 1);
+  if (!upcoming.length) return null;
+
+  const first = prior.map(row => row.originalDate).sort()[0];
+  // Earlier cutoff must not remove a retained weekday or a separately edited
+  // pending occurrence (including one moved to another week/month).
+  const affected = first >= start && first > current.from
+    ? repeatOccurrences(work, first, previousEnd).filter(row => row.status === 'pending') : [];
+  const priorKeys = new Set(prior.map(row => row.key));
+  const hasException = Object.values(work.state.occurrences).some(row =>
+    row.status === 'pending' && row.originalDate >= first && row.originalDate < next.from);
+  const replaceFrom = affected.length && affected.every(row => row.ruleVersion === current.version && priorKeys.has(row.key))
+    && !hasException && prior.every(row => row.originalDate === row.dueDate)
+    ? first : null;
+  return { oldDates: prior.map(row => row.dueDate), newDates: upcoming.map(row => row.dueDate), replaceFrom };
+}
+
 export function repeatSummary(rows: RepeatOccurrence[], today: string) {
   const completed = rows.filter(r => r.status === 'completed');
   return { completed: completed.length, skipped: rows.filter(r => r.status === 'skipped').length,
