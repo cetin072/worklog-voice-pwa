@@ -5,6 +5,7 @@ import { PGlite } from '@electric-sql/pglite';
 const A='11111111-1111-4111-8111-111111111111',B='22222222-2222-4222-8222-222222222222',W='33333333-3333-4333-8333-333333333333';
 const W2='55555555-5555-4555-8555-555555555555';
 const W3='66666666-6666-4666-8666-666666666666';
+const W4='77777777-7777-4777-8777-777777777777',W5='88888888-8888-4888-8888-888888888888';
 let next=0;
 const request=()=>`44444444-4444-4444-8444-${String(++next).padStart(12,'0')}`;
 test('반복 업무 실제 SQL: 원본 소유자·회차 검증·완료/Undo·중복 요청·버전 충돌·종료 이력',async()=>{
@@ -12,7 +13,7 @@ test('반복 업무 실제 SQL: 원본 소유자·회차 검증·완료/Undo·�
  try {
   await db.exec(`create role anon;create role authenticated;create schema auth;create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;create table auth.users(id uuid primary key);insert into auth.users values('${A}'),('${B}');grant usage on schema auth to authenticated,anon;grant execute on function auth.uid() to authenticated,anon;create schema worklog;grant usage on schema worklog to authenticated,anon;create table worklog.work_records(id uuid primary key,created_by_user_id uuid references auth.users(id) on delete set null,title text default '원본',status text default '진행중',due_at timestamptz,action_kind text default 'task',completed_at timestamptz,next_attention_at timestamptz);insert into worklog.work_records values('${W}','${A}'),('${W2}','${A}');alter table worklog.work_records enable row level security;grant select,update on worklog.work_records to authenticated;create policy owner on worklog.work_records for all to authenticated using(created_by_user_id=auth.uid() and coalesce(current_setting('qa.access',true),'')<>'revoked') with check(created_by_user_id=auth.uid());`);
   await db.exec(fs.readFileSync('supabase/migrations/20261110065316_repeating_work_v1.sql','utf8'));
-  await db.query('insert into worklog.work_records (id,created_by_user_id) values ($1,$2)',[W3,A]);
+  await db.query('insert into worklog.work_records (id,created_by_user_id) values ($1,$2),($3,$2),($4,$2)',[W3,A,W4,W5]);
   await db.exec(`set role authenticated;select set_config('request.jwt.claim.sub','${A}',false)`);
   const call=async(cmd,version,id=request(),workId=W)=>(await db.query('select worklog.mutate_repeating_work($1,$2,$3,$4) value',[workId,id,version,JSON.stringify(cmd)])).rows[0].value;
   await db.query("update worklog.work_records set title='원본 유지 확인' where id=$1",[W]);
@@ -71,6 +72,27 @@ test('반복 업무 실제 SQL: 원본 소유자·회차 검증·완료/Undo·�
   const revised = await call({op:'revise',revision:nextRevision},1,request(),W3);
   assert.equal(revised.state.occurrences['v1:2026-12-30'].status, 'completed');
   assert.deepEqual((await calendar(nextMarch)).map(event => event.date), [firstFriday.toISOString().slice(0,10)]);
+  // Same-week transition uses the existing revision cutoff independently of the rule anchor.
+  // Derive dates from SQL's current Seoul date so this remains valid on later CI runs.
+  const seoulToday=(await db.query("select (now() at time zone 'Asia/Seoul')::date::text as seoul_day")).rows[0].seoul_day;
+  const shift=(day,n)=>new Date(Date.parse(day+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);
+  const monday=shift(seoulToday,7-((new Date(seoulToday+'T12:00:00Z').getUTCDay()+6)%7));
+  const oldDate=shift(monday,1), newDate=shift(monday,3), oldHistory=shift(oldDate,-7);
+  const weekly={title:'주간 점검',time:'09:00',rule:{kind:'weekly',anchor:oldHistory,interval:1,weekdays:[2],unit:'day'}};
+  for (const [workId,from] of [[W4,newDate],[W5,oldDate]]) {
+    await call({op:'create',revision:weekly},-1,request(),workId);
+    await call({op:'complete',key:'v1:'+oldHistory,originalDate:oldHistory},0,request(),workId);
+    const revision={...weekly,from,rule:{...weekly.rule,anchor:newDate,weekdays:[4]}};
+    const result=await call({op:'revise',revision},1,request(),workId);
+    assert.equal(result.state.occurrences['v1:'+oldHistory].status,'completed');
+  }
+  const weekFeed=async workId => {
+    const months=[...new Set([oldDate,newDate].map(day=>day.slice(0,7)+'-01'))];
+    const data=await Promise.all(months.map(async month=>(await db.query('select worklog.get_my_repeating_work_month($1) value',[month])).rows[0].value.events));
+    return data.flat().filter(event=>event.work_record_id===workId&&event.status==='pending'&&event.date>=oldDate&&event.date<=newDate).map(event=>event.date);
+  };
+  assert.deepEqual(await weekFeed(W4),[oldDate,newDate],'explicit keep preserves the old pending occurrence');
+  assert.deepEqual(await weekFeed(W5),[newDate],'explicit replacement uses the cutover and does not rewrite the new anchor');
   const before=(await db.query('select count(*)::integer n from worklog.repeating_work_requests')).rows[0].n;
   const feed=(await db.query("select worklog.get_my_repeating_work_month('2026-01-01') value")).rows[0].value;
   assert.equal(feed.readonly,true);assert.ok(feed.events.length>0);assert.ok(feed.events.every(e=>e.editable===false&&e.app_path.startsWith('repeating-work?id=')));

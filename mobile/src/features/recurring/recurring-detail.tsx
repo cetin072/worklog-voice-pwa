@@ -8,7 +8,7 @@ import { Alert, Pressable, StyleSheet, View } from 'react-native';
 import { shiftDay } from '../home/home-calendar-model';
 import { ManualWorkInput } from '../work/manual-work-input';
 import { RepeatOptions } from './repeat-options';
-import { repeatOccurrences, repeatOverviewRows, repeatRuleLabel, repeatSummary, validDay, validateRule, type RepeatingWork, type RepeatOccurrence, type RepeatRule } from './recurrence-model';
+import { repeatOccurrences, repeatOverviewRows, repeatRuleLabel, repeatSummary, validDay, validateRule, weeklyRevisionOverlap, REPEAT_WEEKDAYS, type RepeatingWork, type RepeatOccurrence, type RepeatRule } from './recurrence-model';
 import type { RepeatCommand } from './recurrence-store';
 
 export function RecurringDetail({work,today,busy,onMutate,onClose,selected,focusDate}: {work:RepeatingWork;today:string;busy:boolean;onMutate(command:RepeatCommand):Promise<boolean>;onClose():void;selected?:RepeatOccurrence|null;focusDate?:string}) {
@@ -27,7 +27,33 @@ export function RecurringDetail({work,today,busy,onMutate,onClose,selected,focus
   try {
    if(!validDay(date)||!title.trim()||(time&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)))throw Error('invalid');
    if(editing==='single'&&target)void send({op:'move',key:target.key,originalDate:target.originalDate,dueDate:date,title:title.trim(),time});
-   else if(rule){validateRule({...rule,anchor:date});Alert.alert('앞으로 전체 수정',`${date}부터 적용합니다. 이전 이력은 보존합니다.`,[{text:'취소',style:'cancel'},{text:'수정',onPress:()=>void send({op:'revise',revision:{...revision,from:date,title:title.trim(),time,rule:{...rule,anchor:date}}})}]);}
+   else if(rule){
+    if (date < today || date <= revision.from) {
+      setError('적용일은 오늘 이후이면서 마지막 변경일보다 뒤여야 합니다.');
+      return;
+    }
+    const next = {...revision,from:date,title:title.trim(),time,rule:validateRule({...rule,anchor:date})};
+    const transition = weeklyRevisionOverlap(work,next,today);
+    const weekdaySummary = next.rule.kind === 'weekly'
+      ? `\n선택한 반복 요일: ${[...next.rule.weekdays].sort((a,b)=>a-b).map(day=>REPEAT_WEEKDAYS[day-1]).join(', ')}` : '';
+    const apply = (from: string) => void send({op:'revise',revision:{...next,from}});
+    if (transition) {
+      const message = `기존 예정: ${transition.oldDates.join(', ')}\n새 예정: ${transition.newDates.join(', ')}\n`;
+      const keep = {text:'기존 일정 유지',onPress:()=>apply(date)};
+      if (transition.replaceFrom) {
+        const from = transition.replaceFrom;
+        Alert.alert('같은 주에 기존 예정이 남아 있습니다',message+`기존 예정 ${from}부터 새 규칙으로 변경할까요? 지난 기록은 보존됩니다.`,[
+          {text:'취소',style:'cancel'},keep,{text:'이번 주부터 변경',onPress:()=>apply(from)},
+        ]);
+      } else {
+        Alert.alert('같은 주에 기존 예정이 남아 있습니다',message+'기존 회차는 별도 수정 이력 또는 적용일 제한이 있어 자동으로 대체하지 않습니다. 필요하면 회차 상세에서 직접 확인해주세요.',[
+          {text:'취소',style:'cancel'},keep,
+        ]);
+      }
+    } else {
+      Alert.alert('앞으로 전체 수정',`${date}부터 적용합니다.${weekdaySummary}\n이전 이력은 보존합니다.`,[{text:'취소',style:'cancel'},{text:'수정',onPress:()=>apply(date)}]);
+    }
+   }
   }catch{setError('업무 이름·날짜·반복 주기를 확인해주세요.');}
  };
  const paused=work.state.pauses.some(p=>!p.to);
